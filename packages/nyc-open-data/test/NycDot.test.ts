@@ -1,15 +1,16 @@
 import { describe, expect, it } from "@effect/vitest"
-import * as HttpTest from "@nyc-transit-kit/fixtures/HttpTest"
-import * as Samples from "@nyc-transit-kit/fixtures/Samples"
 import * as Dataset from "@nyc-transit-kit/soda3/Dataset"
 import * as Soda3Client from "@nyc-transit-kit/soda3/Soda3Client"
 import * as Soql from "@nyc-transit-kit/soda3/Soql"
+import * as TestHttpClient from "@nyc-transit-kit/soda3/testing/TestHttpClient"
+import * as TestSoda3 from "@nyc-transit-kit/soda3/testing/TestSoda3"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as NycDot from "../src/NycDot"
 import * as NycOpenData from "../src/NycOpenData"
+import * as Samples from "../src/testing/Samples"
 
 describe("row schemas", () => {
   it.effect("decode the real rows of their datasets", () =>
@@ -59,14 +60,16 @@ describe("datasets", () => {
       expect(rows.map((row) => row.link_name)).toEqual(
         Samples.trafficSpeedRows.map((row) => row.link_name)
       )
-      const [request] = yield* HttpTest.requests
+      const [request] = yield* TestHttpClient.requests
       expect(request?.url.href).toBe(
         "https://data.cityofnewyork.us/api/v3/views/i4gi-tjb9/query.json"
       )
     }).pipe(
       Effect.provide(
         Soda3Client.layer({ appToken: Redacted.make("test-token") }).pipe(
-          Layer.provideMerge(HttpTest.soda3(() => Response.json(Samples.trafficSpeedRows)))
+          Layer.provideMerge(
+            TestSoda3.layer({ datasets: { "i4gi-tjb9": Samples.trafficSpeedRows } })
+          )
         )
       )
     )

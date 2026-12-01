@@ -6,11 +6,21 @@ envelope version exposed as `schemaVersion`.
 
 0.3.0 is prepared but not published. It moves to Effect 4.1.7 stable with
 `effect` as a peer dependency, moves the CLI to `apps/cli`, and raises
-`schemaVersion` to `0.2.0`. It publishes five packages: `soda3`, `mta`,
-`nyc-open-data`, `fixtures` and `cli`. `@nyc-transit-kit/compat`,
+`schemaVersion` to `0.2.0`. It publishes four packages: `soda3`, `mta`,
+`nyc-open-data` and `cli`. `@nyc-transit-kit/compat`,
 `@nyc-transit-kit/contracts` and `@nyc-transit-kit/nyc-dot` left the workspace;
 their 0.2.0 versions stay installable on npm until someone decides to deprecate
 them. Migration notes are in `docs/getting-started.md`.
+
+`@nyc-transit-kit/fixtures` is retired too: its samples and test client moved
+to the `testing/` subpaths of `soda3`, `mta` and `nyc-open-data`. Its 0.3.0
+and earlier versions stay on npm. Deprecating it there is a follow-up for the
+release that ships those subpaths; once that release is on npm, run:
+
+```sh
+npm deprecate @nyc-transit-kit/fixtures \
+  "Retired: use the testing/ subpaths of @nyc-transit-kit/soda3, mta and nyc-open-data"
+```
 
 Releases run through `.github/workflows/release.yml` with `ts-release` and npm
 trusted publishing. Publication must still be preceded by local checks, GitHub
@@ -184,7 +194,7 @@ package through npmjs.com or `npm trust`. The trusted publisher must match:
 With npm 11.15.0 or newer, the CLI form is:
 
 ```sh
-for package in cli fixtures mta nyc-open-data soda3; do
+for package in cli mta nyc-open-data soda3; do
   npm trust github "@nyc-transit-kit/${package}" \
     --file release.yml \
     --repository mannyc2/nyc-transit-kit \
@@ -263,7 +273,6 @@ npm view @nyc-transit-kit/soda3 version
 npm view @nyc-transit-kit/mta version
 npm view @nyc-transit-kit/nyc-open-data version
 npm view @nyc-transit-kit/cli version
-npm view @nyc-transit-kit/fixtures version
 gh release view v0.3.0 --repo mannyc2/nyc-transit-kit
 ```
 
@@ -280,7 +289,7 @@ state; npm package versions are immutable.
 First verify the remote state explicitly:
 
 ```sh
-for package in soda3 mta nyc-open-data cli fixtures; do
+for package in soda3 mta nyc-open-data cli; do
   npm view "@nyc-transit-kit/${package}" version
 done
 gh release view v0.3.0 --repo mannyc2/nyc-transit-kit

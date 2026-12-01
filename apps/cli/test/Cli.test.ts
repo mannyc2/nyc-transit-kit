@@ -1,9 +1,13 @@
 import * as BunCrypto from "@effect/platform-bun/BunCrypto"
 import * as BunServices from "@effect/platform-bun/BunServices"
 import { describe, expect, it } from "@effect/vitest"
-import * as HttpTest from "@nyc-transit-kit/fixtures/HttpTest"
-import * as Samples from "@nyc-transit-kit/fixtures/Samples"
 import * as GtfsRealtime from "@nyc-transit-kit/mta/GtfsRealtime"
+import * as MtaSamples from "@nyc-transit-kit/mta/testing/Samples"
+import * as TestMta from "@nyc-transit-kit/mta/testing/TestMta"
+import * as NycOpenDataSamples from "@nyc-transit-kit/nyc-open-data/testing/Samples"
+import * as Soda3Samples from "@nyc-transit-kit/soda3/testing/Samples"
+import * as TestHttpClient from "@nyc-transit-kit/soda3/testing/TestHttpClient"
+import * as TestSoda3 from "@nyc-transit-kit/soda3/testing/TestSoda3"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -64,7 +68,7 @@ const ntk = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> 
   )
 
 /** The network a test allows. By default there is none: any request is a defect. */
-const world = (network = HttpTest.layer(() => Effect.die("no network in tests"))) =>
+const world = (network = TestHttpClient.layer()) =>
   Layer.mergeAll(network, BunServices.layer, BunCrypto.layerDigest)
 
 const decodeEnvelope = Schema.decodeUnknownEffect(Schema.fromJsonString(Envelope))
@@ -83,11 +87,18 @@ const speeds = ["--domain", "data.cityofnewyork.us", "--dataset", "i4gi-tjb9"]
 const select = ["--select", "* LIMIT 2"]
 const sir = ["--feed", "staten-island-railway"]
 const sirUrl = GtfsRealtime.feeds["staten-island-railway"].url
+/** SODA3 with DOT Traffic Speeds, `--dataset i4gi-tjb9`, holding `rows`. */
+const speedsWith = (rows: ReadonlyArray<Readonly<Record<string, unknown>>>) =>
+  TestSoda3.layer({ datasets: { "i4gi-tjb9": rows } })
+/** The MTA, serving the Staten Island Railway feed. */
+const sirFeed = TestMta.layer({
+  gtfsRealtime: { "staten-island-railway": MtaSamples.statenIslandRailwayFeed }
+})
 
 /** Yields until the network has seen `count` requests. */
 const requestsReach = Effect.fnUntraced(function* (count: number) {
   for (let turn = 0; turn < 10_000; turn++) {
-    if ((yield* HttpTest.requests).length >= count) return
+    if ((yield* TestHttpClient.requests).length >= count) return
     yield* Effect.yieldNow
   }
   return yield* Effect.die(`the CLI never sent request ${count}`)
@@ -200,8 +211,8 @@ describe("errors", () => {
         error: { code: "missing-option", message: expect.stringContaining("--select") },
         meta: { apiFamily: "socrata" }
       })
-      expect(yield* HttpTest.requests).toHaveLength(0)
-    }).pipe(Effect.provide(world(HttpTest.soda3(() => Response.json(Samples.trafficSpeedRows)))))
+      expect(yield* TestHttpClient.requests).toHaveLength(0)
+    }).pipe(Effect.provide(world(speedsWith(NycOpenDataSamples.trafficSpeedRows))))
   )
 
   it.effect("Socrata's refusal of a token carries Socrata's sentence", () =>
@@ -213,7 +224,11 @@ describe("errors", () => {
       })
     }).pipe(
       Effect.provide(
-        world(HttpTest.soda3(() => Response.json(Samples.soda3InvalidAppToken, { status: 403 })))
+        world(
+          TestHttpClient.layer(TestSoda3.handler(), () =>
+            Response.json(Soda3Samples.invalidAppToken, { status: 403 })
+          )
+        )
       )
     )
   )
@@ -222,7 +237,7 @@ describe("errors", () => {
     Effect.gen(function* () {
       const ran = yield* ntk(["socrata", "query", ...speeds, ...select, ...token])
       expect(ran.errors).toEqual([
-        `ntk: ${Samples.soda3AuthenticationRequired.message} (socrata-error)`
+        `ntk: ${Soda3Samples.authenticationRequired.message} (socrata-error)`
       ])
       expect(ran.logs).toEqual([])
       expect(ran.stdout).toBe("")
@@ -230,7 +245,9 @@ describe("errors", () => {
     }).pipe(
       Effect.provide(
         world(
-          HttpTest.layer(() => Response.json(Samples.soda3AuthenticationRequired, { status: 403 }))
+          TestHttpClient.layer(() =>
+            Response.json(Soda3Samples.authenticationRequired, { status: 403 })
+          )
         )
       )
     )
@@ -253,10 +270,10 @@ describe("queries", () => {
       ])
       expect(yield* envelope(ran)).toMatchObject({
         ok: true,
-        data: { rows: Samples.trafficSpeedRows },
+        data: { rows: NycOpenDataSamples.trafficSpeedRows },
         meta: { apiFamily: "nyc-dot" }
       })
-      const [request] = yield* HttpTest.requests
+      const [request] = yield* TestHttpClient.requests
       expect(request?.url.href).toBe(
         "https://data.cityofnewyork.us/api/v3/views/i4gi-tjb9/query.json"
       )
@@ -264,7 +281,7 @@ describe("queries", () => {
       // Socrata collects no traces, so none are propagated.
       expect(request?.headers.traceparent).toBeUndefined()
       expect(request?.body).toEqual({ query: "SELECT speed LIMIT 2" })
-    }).pipe(Effect.provide(world(HttpTest.soda3(() => Response.json(Samples.trafficSpeedRows)))))
+    }).pipe(Effect.provide(world(speedsWith(NycOpenDataSamples.trafficSpeedRows))))
   )
 
   it.effect("the token can come from SOCRATA_APP_TOKEN", () =>
@@ -273,15 +290,19 @@ describe("queries", () => {
         SOCRATA_APP_TOKEN: "env-token"
       })
       expect(yield* envelope(ran)).toMatchObject({ ok: true, data: { rows: [] } })
-      const [request] = yield* HttpTest.requests
+      const [request] = yield* TestHttpClient.requests
       expect(request?.headers["x-app-token"]).toBe("env-token")
-    }).pipe(Effect.provide(world(HttpTest.soda3(() => Response.json([])))))
+    }).pipe(Effect.provide(world(speedsWith([]))))
   )
 })
 
 describe("exports", () => {
-  const csv = HttpTest.soda3(
-    () => new Response(Samples.trafficSpeedCsv, { headers: { "content-type": "text/csv" } })
+  const csv = TestHttpClient.layer(
+    TestSoda3.handler(),
+    () =>
+      new Response(NycOpenDataSamples.trafficSpeedCsv, {
+        headers: { "content-type": "text/csv" }
+      })
   )
 
   it.effect("export writes the CSV SODA3 sends, with or without --format csv", () =>
@@ -289,7 +310,7 @@ describe("exports", () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const directory = yield* fs.makeTempDirectoryScoped()
-      const bytes = new TextEncoder().encode(Samples.trafficSpeedCsv).byteLength
+      const bytes = new TextEncoder().encode(NycOpenDataSamples.trafficSpeedCsv).byteLength
       // 0.2 scripts pass --format csv; it is also the default.
       for (const format of [[], ["--format", "csv"]]) {
         const output = path.join(directory, `speeds-${format.length}.csv`)
@@ -304,9 +325,9 @@ describe("exports", () => {
           ...token
         ])
         expect(yield* envelope(ran)).toMatchObject({ ok: true, data: { path: output, bytes } })
-        expect(yield* fs.readFileString(output)).toBe(Samples.trafficSpeedCsv)
+        expect(yield* fs.readFileString(output)).toBe(NycOpenDataSamples.trafficSpeedCsv)
       }
-      const requests = yield* HttpTest.requests
+      const requests = yield* TestHttpClient.requests
       expect(requests.map((request) => request.url.pathname)).toEqual([
         "/api/v3/views/i4gi-tjb9/export.csv",
         "/api/v3/views/i4gi-tjb9/export.csv"
@@ -336,7 +357,7 @@ describe("exports", () => {
           ok: false,
           error: { code: "invalid-option", message: expect.stringContaining("--format") }
         })
-        expect(yield* HttpTest.requests).toHaveLength(0)
+        expect(yield* TestHttpClient.requests).toHaveLength(0)
         expect(yield* fs.readDirectory(directory)).toEqual([])
       }).pipe(Effect.provide(world(csv)))
   )
@@ -355,7 +376,7 @@ describe("--dry-run", () => {
         "--app-token",
         "secret-token"
       ])
-      expect(yield* HttpTest.requests).toHaveLength(0)
+      expect(yield* TestHttpClient.requests).toHaveLength(0)
       expect(ran.stdout).not.toContain("secret-token")
       expect(yield* envelope(ran)).toMatchObject({
         ok: true,
@@ -401,15 +422,13 @@ describe("--dry-run", () => {
 })
 
 describe("MTA realtime", () => {
-  const feed = HttpTest.layer(() => new Response(Samples.statenIslandRailwayFeed))
-
   it.effect("probe counts what the feed holds; decode prints the feed itself", () =>
     Effect.gen(function* () {
       const probe = yield* envelope(yield* ntk(["--json", "mta", "gtfs-rt", "probe", ...sir]))
       expect(dataOf(probe)).toMatchObject({
         feed: "staten-island-railway",
         url: sirUrl,
-        bytes: Samples.statenIslandRailwayFeed.byteLength,
+        bytes: MtaSamples.statenIslandRailwayFeed.byteLength,
         entities: 3,
         tripUpdates: 2,
         vehicles: 1,
@@ -418,7 +437,7 @@ describe("MTA realtime", () => {
       const decode = yield* envelope(yield* ntk(["--json", "mta", "gtfs-rt", "decode", ...sir]))
       expect(dataOf(decode)).toMatchObject({ message: { header: { gtfsRealtimeVersion: "1.0" } } })
       expect(dataOf(decode)).not.toHaveProperty("entities")
-    }).pipe(Effect.provide(world(feed)))
+    }).pipe(Effect.provide(world(sirFeed)))
   )
 
   it.effect("--url fetches a mirror instead of the feed's own URL", () =>
@@ -432,9 +451,13 @@ describe("MTA realtime", () => {
         "--url",
         "https://mirror.example/si"
       ])
-      const requests = yield* HttpTest.requests
+      const requests = yield* TestHttpClient.requests
       expect(requests.map((request) => request.url.href)).toEqual(["https://mirror.example/si"])
-    }).pipe(Effect.provide(world(feed)))
+    }).pipe(
+      Effect.provide(
+        world(TestHttpClient.layer(() => new Response(MtaSamples.statenIslandRailwayFeed)))
+      )
+    )
   )
 
   it.effect("capture writes the bytes and a manifest, and nothing else", () =>
@@ -457,15 +480,15 @@ describe("MTA realtime", () => {
       ])
       expect(yield* envelope(ran)).toMatchObject({ ok: true, data: { output, manifestOutput } })
       // Bun's FileSystem reads into a Buffer; compare the bytes alone.
-      expect(new Uint8Array(yield* fs.readFile(output))).toEqual(Samples.statenIslandRailwayFeed)
+      expect(new Uint8Array(yield* fs.readFile(output))).toEqual(MtaSamples.statenIslandRailwayFeed)
       const manifest = yield* Schema.decodeUnknownEffect(
         Schema.fromJsonString(GtfsRealtime.CaptureManifest)
       )(yield* fs.readFileString(manifestOutput))
       expect(manifest.sha256).toBe(
-        new Bun.CryptoHasher("sha256").update(Samples.statenIslandRailwayFeed).digest("hex")
+        new Bun.CryptoHasher("sha256").update(MtaSamples.statenIslandRailwayFeed).digest("hex")
       )
       expect((yield* fs.readDirectory(directory)).sort()).toEqual(["sir.json", "sir.pb"])
-    }).pipe(Effect.provide(world(feed)))
+    }).pipe(Effect.provide(world(sirFeed)))
   )
 
   it.effect("a download that breaks midway leaves no file behind", () =>
@@ -488,12 +511,12 @@ describe("MTA realtime", () => {
     }).pipe(
       Effect.provide(
         world(
-          HttpTest.layer(
+          TestHttpClient.layer(
             () =>
               new Response(
                 new ReadableStream({
                   start(controller) {
-                    controller.enqueue(Samples.gtfsStaticZipStart)
+                    controller.enqueue(MtaSamples.gtfsStaticZipStart)
                     controller.error(new TypeError("connection reset"))
                   }
                 })
@@ -506,41 +529,38 @@ describe("MTA realtime", () => {
 })
 
 describe("retries", () => {
-  const flaky = (failure: () => Response) => {
-    let calls = 0
-    return HttpTest.layer(() =>
-      ++calls === 1 ? failure() : new Response(Samples.statenIslandRailwayFeed)
-    )
-  }
-
   it.effect("a transient failure is retried after a backoff", () =>
     Effect.gen(function* () {
+      yield* TestHttpClient.failNext({
+        _tag: "Respond",
+        response: new Response(null, { status: 503 })
+      })
       const run = yield* Effect.forkChild(ntk(["--json", "mta", "gtfs-rt", "probe", ...sir]))
       yield* requestsReach(1)
       yield* TestClock.adjust("249 millis")
-      expect(yield* HttpTest.requests).toHaveLength(1)
+      expect(yield* TestHttpClient.requests).toHaveLength(1)
       yield* TestClock.adjust("1 millis")
       const ran = yield* Fiber.join(run)
       expect(yield* envelope(ran)).toMatchObject({ ok: true, data: { entities: 3 } })
-      expect(yield* HttpTest.requests).toHaveLength(2)
-    }).pipe(Effect.provide(world(flaky(() => new Response(null, { status: 503 })))))
+      expect(yield* TestHttpClient.requests).toHaveLength(2)
+    }).pipe(Effect.provide(world(sirFeed)))
   )
 
   it.effect("Retry-After holds the retry back for as long as it asks", () =>
     Effect.gen(function* () {
+      yield* TestHttpClient.failNext({
+        _tag: "Respond",
+        response: new Response(null, { status: 429, headers: { "retry-after": "30" } })
+      })
       const run = yield* Effect.forkChild(ntk(["--json", "mta", "gtfs-rt", "probe", ...sir]))
       yield* requestsReach(1)
       yield* TestClock.adjust("29 seconds")
-      expect(yield* HttpTest.requests).toHaveLength(1)
+      expect(yield* TestHttpClient.requests).toHaveLength(1)
       yield* TestClock.adjust("1 second")
       const ran = yield* Fiber.join(run)
       expect(yield* envelope(ran)).toMatchObject({ ok: true })
-      expect(yield* HttpTest.requests).toHaveLength(2)
-    }).pipe(
-      Effect.provide(
-        world(flaky(() => new Response(null, { status: 429, headers: { "retry-after": "30" } })))
-      )
-    )
+      expect(yield* TestHttpClient.requests).toHaveLength(2)
+    }).pipe(Effect.provide(world(sirFeed)))
   )
 
   it.effect("gives up after two retries with the last status", () =>
@@ -552,24 +572,29 @@ describe("retries", () => {
       yield* TestClock.adjust("500 millis")
       const ran = yield* Fiber.join(run)
       expect(yield* envelope(ran)).toMatchObject({ ok: false, error: { code: "http-status" } })
-      expect(yield* HttpTest.requests).toHaveLength(3)
-    }).pipe(Effect.provide(world(HttpTest.layer(() => new Response(null, { status: 503 })))))
+      expect(yield* TestHttpClient.requests).toHaveLength(3)
+    }).pipe(Effect.provide(world(TestHttpClient.layer(() => new Response(null, { status: 503 })))))
   )
 
   it.effect("a missing feed is not retried", () =>
     Effect.gen(function* () {
       const ran = yield* ntk(["--json", "mta", "gtfs-rt", "probe", ...sir])
       expect(yield* envelope(ran)).toMatchObject({ ok: false, error: { code: "http-status" } })
-      expect(yield* HttpTest.requests).toHaveLength(1)
+      expect(yield* TestHttpClient.requests).toHaveLength(1)
     }).pipe(
       Effect.provide(
-        world(HttpTest.layer(() => Response.json(Samples.mtaGatewayForbidden, { status: 403 })))
+        world(
+          TestHttpClient.layer(() => Response.json(MtaSamples.mtaGatewayForbidden, { status: 403 }))
+        )
       )
     )
   )
 })
 
 describe("dataset commands", () => {
+  // Discovery lists DOT Traffic Speeds, i4gi-tjb9.
+  const catalog = TestSoda3.layer({ catalog: Soda3Samples.catalogSearchResponse.results })
+
   it.effect("list needs no network", () =>
     Effect.gen(function* () {
       expect(yield* envelope(yield* ntk(["--json", "nyc-dot", "dataset", "list"]))).toMatchObject({
@@ -593,19 +618,15 @@ describe("dataset commands", () => {
         name: "DOT Traffic Speeds",
         columns: expect.arrayContaining([expect.objectContaining({ field: "data_as_of" })])
       })
-    }).pipe(
-      Effect.provide(world(HttpTest.layer(() => Response.json(Samples.catalogSearchResponse))))
-    )
+    }).pipe(Effect.provide(world(catalog)))
   )
 
   it.effect("NYC Open Data catalog search stays on its own domain", () =>
     Effect.gen(function* () {
       yield* ntk(["--json", "nyc-open-data", "catalog", "search", "--query", "speeds"])
-      const [request] = yield* HttpTest.requests
+      const [request] = yield* TestHttpClient.requests
       expect(request?.url.searchParams.get("domains")).toBe("data.cityofnewyork.us")
       expect(request?.url.searchParams.get("q")).toBe("speeds")
-    }).pipe(
-      Effect.provide(world(HttpTest.layer(() => Response.json(Samples.catalogSearchResponse))))
-    )
+    }).pipe(Effect.provide(world(catalog)))
   )
 })

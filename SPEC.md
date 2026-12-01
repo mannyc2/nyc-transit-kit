@@ -15,13 +15,14 @@ apps can depend on without inheriting anyone's product pipeline.
   libraries. An app may depend on packages; a package never depends on an app.
 - Packages follow the official provider. `soda3` is Socrata on any domain:
   SODA3, Discovery and SoQL. `mta` is the MTA's feeds and its datasets on NYS
-  Open Data. `nyc-open-data` is NYC Open Data, NYC DOT included. `fixtures` is
-  real samples and the HTTP test layer.
+  Open Data. `nyc-open-data` is NYC Open Data, NYC DOT included. Each ships its
+  test kit under `testing/`.
 - A schema lives in the module of the provider that defines it. There is no
   shared contracts package.
 - A module is one PascalCase file, imported as a namespace:
   `import * as Soql from "@nyc-transit-kit/soda3/Soql"`. Each package's
-  `index.ts` re-exports its modules as namespaces, and nothing else.
+  `index.ts` re-exports its modules as namespaces, and nothing else: not its
+  test kits.
 
 ## Sources
 
@@ -97,15 +98,20 @@ apps can depend on without inheriting anyone's product pipeline.
 
 - Tests are `@effect/vitest`, run in Bun by `bun --bun vitest run`. Effect code
   is tested with `it.effect`, which supplies `TestClock` and `TestConsole`.
-- HTTP is tested through `HttpTest.layer`, an `HttpClient` built from a handler
-  that records every request. Code under test keeps its real client.
+- HTTP is tested through `TestHttpClient.layer`, the real `HttpClient` pipeline
+  answered by handlers. It records every request and queues the faults a test
+  asks for. Code under test keeps its real client.
 - Time is tested with `TestClock`: backoff and `Retry-After` are asserted by
   moving the clock, never by sleeping.
 - Samples are real responses, cut down. Never hand-write one: a made-up row
   matches a made-up schema.
-- A fake refuses what the provider refuses. Without a token, `HttpTest.soda3`
+- A fake refuses what the provider refuses. Without a token, `TestSoda3`
   answers with Socrata's real 403; for `export.json`, `export.geojson` and
   paging with `orderingSpecifier: "discard"`, with SODA3's real 406 and 400.
+- Test kits ship in the package they fake, under `testing/`, as Effect ships
+  `effect/testing`. A kit is `@stability unstable`, never imports a test
+  runner, and states what it copies from its provider as `conformance` rules.
+  Nothing outside `testing/` imports a kit.
 - Tests run the real component. The CLI test drives `Cli.run` with test Stdio,
   Console, environment and HTTP.
 - Each fix gets a mutation check: undo it and watch a test fail.

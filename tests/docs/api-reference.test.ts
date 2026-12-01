@@ -92,6 +92,25 @@ const documentedExports: Readonly<Record<string, ReadonlyArray<string>>> = {
     "yearMonthRange",
     "SoqlError"
   ],
+  "@nyc-transit-kit/soda3/testing/TestHttpClient": [
+    "TestHttpClient",
+    "layer",
+    "requests",
+    "failNext",
+    "UnhandledRequest",
+    "ConformanceFailure"
+  ],
+  "@nyc-transit-kit/soda3/testing/TestSoda3": ["handler", "layer", "conformance"],
+  "@nyc-transit-kit/soda3/testing/Samples": [
+    "authenticationRequired",
+    "invalidAppToken",
+    "noSuchColumn",
+    "exportTypeUnavailable",
+    "discardWithPaging",
+    "catalogSearchResponse",
+    "discoveryDomainNotFound",
+    "discoveryNoResults"
+  ],
   "@nyc-transit-kit/mta": [
     "BusTime",
     "ElevatorEscalator",
@@ -114,6 +133,20 @@ const documentedExports: Readonly<Record<string, ReadonlyArray<string>>> = {
   "@nyc-transit-kit/mta/ElevatorEscalator": ["feeds", "fetchRows", "Outage", "Equipment"],
   "@nyc-transit-kit/mta/BusTime": ["feeds", "fetchJson"],
   "@nyc-transit-kit/mta/MtaOpenData": ["domain", "datasets", "CatalogRow"],
+  "@nyc-transit-kit/mta/testing/TestMta": ["handler", "layer", "conformance"],
+  "@nyc-transit-kit/mta/testing/Samples": [
+    "mtaOpenDataCatalogRows",
+    "elevatorOutageRows",
+    "elevatorEquipmentRows",
+    "statenIslandRailwayFeed",
+    "lirrAlertsFeed",
+    "mtaFeedNoSuchKey",
+    "mtaGatewayForbidden",
+    "gtfsStaticAccessDenied",
+    "gtfsStaticHeadHeaders",
+    "gtfsStaticZipStart",
+    "busTimeKeyRequired"
+  ],
   "@nyc-transit-kit/nyc-open-data": ["NycDot", "NycOpenData"],
   "@nyc-transit-kit/nyc-open-data/NycDot": [
     "datasets",
@@ -122,13 +155,13 @@ const documentedExports: Readonly<Record<string, ReadonlyArray<string>>> = {
     "TrafficVolumeRow"
   ],
   "@nyc-transit-kit/nyc-open-data/NycOpenData": ["domain", "datasets"],
-  "@nyc-transit-kit/fixtures": ["HttpTest", "Samples"],
-  "@nyc-transit-kit/fixtures/HttpTest": ["layer", "soda3", "requests", "Requests"],
-  "@nyc-transit-kit/fixtures/Samples": [
+  "@nyc-transit-kit/nyc-open-data/testing/Samples": [
     "trafficSpeedRows",
-    "soda3AuthenticationRequired",
-    "statenIslandRailwayFeed",
-    "lirrAlertsFeed"
+    "busLaneRows",
+    "trafficVolumeRows",
+    "trafficSpeedQueensCount",
+    "trafficSpeedCount",
+    "trafficSpeedCsv"
   ],
   "@nyc-transit-kit/cli": ["Cli", "Envelope", "ReleaseManifest"],
   "@nyc-transit-kit/cli/Cli": ["run", "command"],

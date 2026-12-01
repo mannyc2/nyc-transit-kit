@@ -42,6 +42,49 @@ export const program = rows.pipe(
   as "This request must be authenticated or have an application token".
 - Nothing retries or times out on its own; compose `HttpClient.retryTransient`
   and `Effect.timeout` where you run it.
-- Modules: `/Soda3Client`, `/Dataset`, `/Discovery`, `/Soql`, `/Socrata`.
+- Modules: `/Soda3Client`, `/Dataset`, `/Discovery`, `/Soql`, `/Socrata`, and
+  the test kit: `/testing/TestHttpClient`, `/testing/TestSoda3`,
+  `/testing/Samples`.
+
+## Testing
+
+The kit under `/testing` answers in memory, so your tests run the real client
+with no network:
+
+```ts
+import { expect, it } from "@effect/vitest"
+import * as Discovery from "@nyc-transit-kit/soda3/Discovery"
+import * as Socrata from "@nyc-transit-kit/soda3/Socrata"
+import * as Samples from "@nyc-transit-kit/soda3/testing/Samples"
+import * as TestHttpClient from "@nyc-transit-kit/soda3/testing/TestHttpClient"
+import * as TestSoda3 from "@nyc-transit-kit/soda3/testing/TestSoda3"
+import * as Effect from "effect/Effect"
+
+// Discovery in memory, listing a real search result.
+const catalog = TestSoda3.layer({ catalog: Samples.catalogSearchResponse.results })
+
+it.effect("searches again after a dropped connection", () =>
+  Effect.gen(function* () {
+    yield* TestHttpClient.failNext({ _tag: "Disconnect" })
+    const domain = Socrata.SocrataDomain.make("data.cityofnewyork.us")
+    const found = yield* Discovery.search({ domain }).pipe(Effect.retry({ times: 1 }))
+    expect(found.results.map((result) => result.resource.id)).toEqual(["i4gi-tjb9"])
+    expect(yield* TestHttpClient.requests).toHaveLength(2)
+  }).pipe(Effect.provide(catalog))
+)
+```
+
+- `/testing/TestHttpClient` is the real `HttpClient` pipeline answered by
+  handlers. It records every request (`requests`) and queues faults
+  (`failNext`): `Respond`, `Disconnect`, and `Stall` for timeout tests with
+  `TestClock`.
+- `/testing/TestSoda3` answers like SODA3 and Discovery: `datasets` rows from
+  `query.json`, paged as SODA3 pages them, and Socrata's own refusals, such as
+  the 403 for a request without a token. It runs no SoQL. Its `conformance`
+  rules hold for the fake and for the live API.
+- `/testing/Samples` holds Socrata's answers, captured and cut down.
+- The kits are `@stability unstable` and import no test runner. The package
+  root does not re-export them. See
+  [Testing](https://github.com/mannyc2/nyc-transit-kit/blob/main/docs/testing.md).
 
 See the [API reference](https://github.com/mannyc2/nyc-transit-kit/blob/main/docs/api-reference.md).

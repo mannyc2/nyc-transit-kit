@@ -32,7 +32,10 @@
           "effect/testing",
           "@effect/platform-bun",
           "@effect/platform-node-shared",
-          "@effect/vitest"
+          "@effect/vitest",
+          "@nyc-transit-kit/mta/testing",
+          "@nyc-transit-kit/nyc-open-data/testing",
+          "@nyc-transit-kit/soda3/testing"
         ],
         "brandedSchemaClasses": ["Class", "TaggedClass", "Opaque"],
         "namespaceImportPackages": ["effect", "@effect/platform-bun"]

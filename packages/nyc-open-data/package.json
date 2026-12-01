@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./NycDot": "./src/NycDot.ts",
-    "./NycOpenData": "./src/NycOpenData.ts"
+    "./NycOpenData": "./src/NycOpenData.ts",
+    "./testing/Samples": "./src/testing/Samples.ts"
   },
   "types": "./src/index.ts",
   "files": [
@@ -24,7 +25,6 @@
     "effect": "~4.1.7"
   },
   "devDependencies": {
-    "@nyc-transit-kit/fixtures": "0.3.0",
     "effect": "catalog:"
   }
 }

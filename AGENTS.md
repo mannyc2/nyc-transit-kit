@@ -7,10 +7,11 @@ transit data. The standing decisions are in `SPEC.md`; read it first.
 
 - `apps/cli` is the `ntk` binary, the one thing that deploys.
 - `packages/` are libraries, one per provider: `soda3` (Socrata on any domain),
-  `mta`, `nyc-open-data` (NYC DOT included) and `fixtures` (real samples and
-  the HTTP test layer).
+  `mta` and `nyc-open-data` (NYC DOT included). Each ships its test kit, real
+  samples and a fake of its provider, under `src/testing/`.
 - A module is a PascalCase file (`Soda3Client.ts`), imported as a namespace.
-  Its test is `test/<Module>.test.ts`.
+  Its test mirrors its path: `test/<Module>.test.ts`,
+  `test/testing/<Kit>.test.ts`.
 
 ## Rules
 
@@ -28,9 +29,11 @@ transit data. The standing decisions are in `SPEC.md`; read it first.
   `allowedInternalDependencies` in `tests/architecture/helpers.ts`.
 - Every module of a package is a subpath export. Import sibling packages by
   subpath and Effect by module (`effect/Effect`, never `effect`).
-- Test samples are real responses in `packages/fixtures`; never hand-write one.
-  Fakes refuse what the provider refuses. Test HTTP with `HttpTest.layer` and
-  time with `TestClock`. Mutation-check each fix.
+- Test samples are real responses in each package's `testing/Samples`; never
+  hand-write one. Fakes refuse what the provider refuses, and list it in their
+  `conformance`. Test HTTP with `TestHttpClient.layer`, `TestSoda3` or
+  `TestMta`, and time with `TestClock`. Kits never import a test runner, and
+  nothing outside `testing/` imports a kit. Mutation-check each fix.
 - Record what a live request taught you about a provider in
   `docs/official-api-map.md`, with the date.
 - Downstream product logic stays out; see `docs/product-boundary.md`.

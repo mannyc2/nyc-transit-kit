@@ -1,19 +1,22 @@
 import { describe, expect, it } from "@effect/vitest"
-import * as HttpTest from "@nyc-transit-kit/fixtures/HttpTest"
-import * as Samples from "@nyc-transit-kit/fixtures/Samples"
 import * as Effect from "effect/Effect"
 import * as Discovery from "../src/Discovery"
 import { SocrataDatasetId, SocrataDomain } from "../src/Socrata"
+import * as Samples from "../src/testing/Samples"
+import * as TestHttpClient from "../src/testing/TestHttpClient"
+import * as TestSoda3 from "../src/testing/TestSoda3"
 
 const domain = SocrataDomain.make("data.cityofnewyork.us")
 const datasetId = SocrataDatasetId.make("i4gi-tjb9")
+// Discovery lists i4gi-tjb9 on data.cityofnewyork.us.
+const catalog = TestSoda3.layer({ catalog: Samples.catalogSearchResponse.results })
 
 describe("search", () => {
   it.effect("searches one domain's datasets and decodes the real response", () =>
     Effect.gen(function* () {
       const response = yield* Discovery.search({ domain, query: "traffic speeds", limit: 5 })
       expect(response.results[0]?.resource.name).toBe("DOT Traffic Speeds")
-      const [request] = yield* HttpTest.requests
+      const [request] = yield* TestHttpClient.requests
       expect(request?.method).toBe("GET")
       expect(`${request?.url.origin}${request?.url.pathname}`).toBe(Discovery.url)
       expect(Object.fromEntries(request?.url.searchParams ?? [])).toEqual({
@@ -25,7 +28,7 @@ describe("search", () => {
       })
       // Discovery is public: no app token goes with it.
       expect(request?.headers["x-app-token"]).toBeUndefined()
-    }).pipe(Effect.provide(HttpTest.soda3(() => Response.json(Samples.catalogSearchResponse))))
+    }).pipe(Effect.provide(catalog))
   )
 
   it.effect("Discovery's error sentence becomes the message", () =>
@@ -40,7 +43,7 @@ describe("search", () => {
       })
     }).pipe(
       Effect.provide(
-        HttpTest.soda3(() => Response.json(Samples.discoveryDomainNotFound, { status: 404 }))
+        TestHttpClient.layer(() => Response.json(Samples.discoveryDomainNotFound, { status: 404 }))
       )
     )
   )
@@ -51,9 +54,9 @@ describe("metadata", () => {
     Effect.gen(function* () {
       const result = yield* Discovery.metadata({ domain, datasetId })
       expect(result.resource.id).toBe(datasetId)
-      const [request] = yield* HttpTest.requests
+      const [request] = yield* TestHttpClient.requests
       expect(request?.url.searchParams.get("ids")).toBe("i4gi-tjb9")
-    }).pipe(Effect.provide(HttpTest.soda3(() => Response.json(Samples.catalogSearchResponse))))
+    }).pipe(Effect.provide(catalog))
   )
 
   it.effect("an id Discovery does not know is DatasetNotFound, not an empty success", () =>
@@ -61,15 +64,18 @@ describe("metadata", () => {
       const error = yield* Effect.flip(Discovery.metadata({ domain, datasetId }))
       expect(error._tag).toBe("DatasetNotFound")
       expect(error.message).toBe("data.cityofnewyork.us has no public dataset i4gi-tjb9")
-    }).pipe(Effect.provide(HttpTest.soda3(() => Response.json(Samples.discoveryNoResults))))
+    }).pipe(Effect.provide(TestSoda3.layer()))
   )
 
+  // This server ignores `ids` and lists i4gi-tjb9 whatever is asked.
   it.effect("a result for another id is not taken for the one asked about", () =>
     Effect.gen(function* () {
       const other = SocrataDatasetId.make("ycrg-ses3")
       const error = yield* Effect.flip(Discovery.metadata({ domain, datasetId: other }))
       expect(error._tag).toBe("DatasetNotFound")
-    }).pipe(Effect.provide(HttpTest.soda3(() => Response.json(Samples.catalogSearchResponse))))
+    }).pipe(
+      Effect.provide(TestHttpClient.layer(() => Response.json(Samples.catalogSearchResponse)))
+    )
   )
 })
 
@@ -84,5 +90,5 @@ it.effect("columns zips Discovery's parallel column arrays", () =>
       datatype: "Calendar date",
       description: ""
     })
-  }).pipe(Effect.provide(HttpTest.soda3(() => Response.json(Samples.catalogSearchResponse))))
+  }).pipe(Effect.provide(catalog))
 )

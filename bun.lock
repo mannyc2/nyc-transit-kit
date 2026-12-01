@@ -32,19 +32,6 @@
         "@nyc-transit-kit/soda3": "0.3.0",
         "effect": "catalog:",
       },
-      "devDependencies": {
-        "@nyc-transit-kit/fixtures": "0.3.0",
-      },
-    },
-    "packages/fixtures": {
-      "name": "@nyc-transit-kit/fixtures",
-      "version": "0.3.0",
-      "devDependencies": {
-        "effect": "catalog:",
-      },
-      "peerDependencies": {
-        "effect": "~4.1.7",
-      },
     },
     "packages/mta": {
       "name": "@nyc-transit-kit/mta",
@@ -55,7 +42,6 @@
       },
       "devDependencies": {
         "@effect/platform-bun": "catalog:",
-        "@nyc-transit-kit/fixtures": "0.3.0",
         "effect": "catalog:",
       },
       "peerDependencies": {
@@ -69,7 +55,6 @@
         "@nyc-transit-kit/soda3": "0.3.0",
       },
       "devDependencies": {
-        "@nyc-transit-kit/fixtures": "0.3.0",
         "effect": "catalog:",
       },
       "peerDependencies": {
@@ -80,7 +65,6 @@
       "name": "@nyc-transit-kit/soda3",
       "version": "0.3.0",
       "devDependencies": {
-        "@nyc-transit-kit/fixtures": "0.3.0",
         "effect": "catalog:",
       },
       "peerDependencies": {
@@ -165,8 +149,6 @@
     "@jsdoc/salty": ["@jsdoc/salty@0.2.12", "", { "dependencies": { "lodash": "^4.18.1" } }, "sha512-TuB0x50EoAvEX/UEWITd8Mkn3WhiTjSvbTMCLj0BhsQEl5iUzjXdA0bETEVpTk+5TGTLR6QktI9H4hLviVeaAQ=="],
 
     "@nyc-transit-kit/cli": ["@nyc-transit-kit/cli@workspace:apps/cli"],
-
-    "@nyc-transit-kit/fixtures": ["@nyc-transit-kit/fixtures@workspace:packages/fixtures"],
 
     "@nyc-transit-kit/mta": ["@nyc-transit-kit/mta@workspace:packages/mta"],
 

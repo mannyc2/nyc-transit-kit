@@ -192,26 +192,29 @@ export const boundedQuery = Dataset.query(NycDot.datasets["traffic-speeds"], { l
 
 ## Test your code without the network
 
-`@nyc-transit-kit/fixtures` holds real responses, cut down, and `HttpTest`, an
-`HttpClient` that answers from a handler and records every request. Your code
-keeps its real client; only the transport is replaced. `HttpTest.soda3` refuses
-what SODA3 refuses, such as a request without a token, with SODA3's real
-answers. [Testing](testing.md) has more.
+Each package ships a test kit under `testing/`: real responses, cut down, in
+`Samples`, and fakes built on `TestHttpClient`, an `HttpClient` that answers
+from handlers and records every request. Your code keeps its real client; only
+the transport is replaced. `TestSoda3` serves the rows you give it as SODA3
+does, and refuses what SODA3 refuses, such as a request without a token, with
+SODA3's real answers. It runs no SoQL, so check the query your code sent.
+[Testing](testing.md) has more.
 
 ```ts
 import { expect, it } from "@effect/vitest"
-import * as HttpTest from "@nyc-transit-kit/fixtures/HttpTest"
-import * as Samples from "@nyc-transit-kit/fixtures/Samples"
 import * as NycDot from "@nyc-transit-kit/nyc-open-data/NycDot"
+import * as Samples from "@nyc-transit-kit/nyc-open-data/testing/Samples"
 import * as Dataset from "@nyc-transit-kit/soda3/Dataset"
 import * as Soda3Client from "@nyc-transit-kit/soda3/Soda3Client"
 import * as Soql from "@nyc-transit-kit/soda3/Soql"
+import * as TestHttpClient from "@nyc-transit-kit/soda3/testing/TestHttpClient"
+import * as TestSoda3 from "@nyc-transit-kit/soda3/testing/TestSoda3"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 
 const Soda3Test = Soda3Client.layer({ appToken: Redacted.make("test-token") }).pipe(
-  Layer.provideMerge(HttpTest.soda3(() => Response.json(Samples.trafficSpeedRows)))
+  Layer.provideMerge(TestSoda3.layer({ datasets: { "i4gi-tjb9": Samples.trafficSpeedRows } }))
 )
 
 it.effect("asks SODA3 for Queens and decodes what it sends", () =>
@@ -220,7 +223,7 @@ it.effect("asks SODA3 for Queens and decodes what it sends", () =>
       where: Soql.eq("borough", "Queens")
     })
     expect(rows).toHaveLength(Samples.trafficSpeedRows.length)
-    const [request] = yield* HttpTest.requests
+    const [request] = yield* TestHttpClient.requests
     expect(request?.url.pathname).toBe("/api/v3/views/i4gi-tjb9/query.json")
     expect(request?.body).toEqual({ query: "SELECT * WHERE `borough` = 'Queens'" })
   }).pipe(Effect.provide(Soda3Test))
@@ -320,7 +323,8 @@ MTA and NYC Open Data:
 | `MtaGtfsRealtimeCaptureManifest` | `GtfsRealtime.CaptureManifest` |
 | descriptors, `makeDescriptorRegistry`, `lastVerified`, `tags`, `adapterStatus` | removed; a curated dataset is a plain `Dataset` record |
 
-Fixtures and the CLI:
+Fixtures and the CLI. `@nyc-transit-kit/fixtures` has since been retired; see
+[Moving off fixtures](#moving-off-fixtures).
 
 | 0.2.x | 0.3.0 |
 | --- | --- |
@@ -338,3 +342,19 @@ Fixtures and the CLI:
 The row schemas changed with the data: `TrafficVolumeRow` uses Socrata's
 `date` column (not `count_date`), and every curated row schema decodes real
 rows captured on 2026-10-27.
+
+## Moving off fixtures
+
+`@nyc-transit-kit/fixtures` is retired. Its samples and test client now ship
+under each package's `testing/` subpath, beside the code they test:
+
+| `@nyc-transit-kit/fixtures` | Now |
+| --- | --- |
+| `HttpTest.layer(handler)` | `TestHttpClient.layer(...handlers)` from `@nyc-transit-kit/soda3/testing/TestHttpClient`. The first handler to answer wins; one that returns `undefined` passes the request on |
+| `HttpTest.soda3(handler)` | `TestSoda3.layer({ datasets })` from `@nyc-transit-kit/soda3/testing/TestSoda3`, which serves rows by dataset id, or `TestHttpClient.layer(TestSoda3.handler(), handler)` |
+| `HttpTest.requests`, `HttpTest.Requests` | `TestHttpClient.requests`, the `TestHttpClient.TestHttpClient` service |
+| a handler that counts calls to fail the first | `TestHttpClient.failNext(...faults)` |
+| `Samples.soda3AuthenticationRequired` and the other `soda3*` samples, `catalogSearchResponse`, `discovery*` | `@nyc-transit-kit/soda3/testing/Samples`, without the `soda3` prefix: `authenticationRequired` |
+| `Samples.trafficSpeedRows` and the other NYC DOT samples | `@nyc-transit-kit/nyc-open-data/testing/Samples`, under the same names |
+| `Samples.statenIslandRailwayFeed` and the other MTA samples | `@nyc-transit-kit/mta/testing/Samples`, under the same names |
+| MTA answers written by hand | `TestMta.layer({ gtfsRealtime, elevatorEscalator, gtfsStatic })` from `@nyc-transit-kit/mta/testing/TestMta` |

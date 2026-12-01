@@ -7,7 +7,7 @@ export const rootPath = new URL("../../", import.meta.url).pathname
 
 /** Apps deploy; packages are libraries. */
 export const apps = ["cli"]
-export const packages = ["fixtures", "mta", "nyc-open-data", "soda3"]
+export const packages = ["mta", "nyc-open-data", "soda3"]
 
 export interface Workspace {
   readonly name: string
@@ -26,7 +26,6 @@ export const workspaces: ReadonlyArray<Workspace> = [
 
 /** Internal packages each workspace may depend on at run time. Dependencies point down, never up. */
 export const allowedInternalDependencies: Readonly<Record<string, ReadonlyArray<string>>> = {
-  fixtures: [],
   soda3: [],
   mta: ["soda3"],
   "nyc-open-data": ["soda3"],

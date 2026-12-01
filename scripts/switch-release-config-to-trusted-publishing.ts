@@ -8,7 +8,6 @@ const rootPath = new URL("../", import.meta.url).pathname
 const args = Bun.argv.slice(2)
 const expectedPackages: ReadonlyArray<readonly [string, string]> = [
   ["npm-cli", "@nyc-transit-kit/cli"],
-  ["npm-fixtures", "@nyc-transit-kit/fixtures"],
   ["npm-mta", "@nyc-transit-kit/mta"],
   ["npm-nyc-open-data", "@nyc-transit-kit/nyc-open-data"],
   ["npm-soda3", "@nyc-transit-kit/soda3"]

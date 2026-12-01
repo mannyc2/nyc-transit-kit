@@ -10,7 +10,9 @@
     "./ElevatorEscalator": "./src/ElevatorEscalator.ts",
     "./GtfsRealtime": "./src/GtfsRealtime.ts",
     "./GtfsStatic": "./src/GtfsStatic.ts",
-    "./MtaOpenData": "./src/MtaOpenData.ts"
+    "./MtaOpenData": "./src/MtaOpenData.ts",
+    "./testing/Samples": "./src/testing/Samples.ts",
+    "./testing/TestMta": "./src/testing/TestMta.ts"
   },
   "types": "./src/index.ts",
   "files": [
@@ -29,7 +31,6 @@
   },
   "devDependencies": {
     "@effect/platform-bun": "catalog:",
-    "@nyc-transit-kit/fixtures": "0.3.0",
     "effect": "catalog:"
   }
 }

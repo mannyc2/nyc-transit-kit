@@ -10,8 +10,8 @@ export const queens = Soql.eq("borough", "Queens")
 ```
 
 A package root re-exports its modules as namespaces
-(`import { Soql } from "@nyc-transit-kit/soda3"`); import subpaths so bundlers
-keep only what you use. For what is curated and why, see
+(`import { Soql } from "@nyc-transit-kit/soda3"`), except its
+[test kits](#test-kits); import subpaths so bundlers keep only what you use. For what is curated and why, see
 [Provider coverage](provider-coverage.md).
 
 Conventions that hold everywhere:
@@ -282,42 +282,65 @@ export const october = Dataset.stream(NycDot.datasets["traffic-speeds"], {
 
 The root re-exports `NycDot` and `NycOpenData` as namespaces.
 
-## @nyc-transit-kit/fixtures
+## Test kits
 
-For your tests. See [Testing](testing.md) for how they fit together.
+For your tests. Each package ships its kit under `testing/`, and no package
+root re-exports one, so production code never loads it. Every kit is
+`@stability unstable`, since 0.4.0: a fake changes in a patch release when its
+provider changes. See [Testing](testing.md) for how they fit together.
 
-### `@nyc-transit-kit/fixtures/Samples`
-
-Real responses, cut down to a few rows. Each export says when it was captured.
-
-- Rows: `trafficSpeedRows`, `trafficVolumeRows`, `busLaneRows`,
-  `mtaOpenDataCatalogRows` (SODA3 answers, system columns included),
-  `elevatorOutageRows`, `elevatorEquipmentRows`.
-- SODA3 beyond rows: `trafficSpeedQueensCount` and `trafficSpeedCount` (counts
-  arrive as text) and `trafficSpeedCsv` (an `export.csv`).
-- Socrata: `catalogSearchResponse`, `discoveryNoResults` (what Discovery sends
-  for an unknown id), `discoveryDomainNotFound`, `soda3AuthenticationRequired`
-  (the 403 SODA3 sends without a token), `soda3InvalidAppToken` (the 403 for
-  a wrong one), `soda3NoSuchColumn` (a 400 query error),
-  `soda3ExportTypeUnavailable` (the 406 for `json` and `geojson` exports) and
-  `soda3DiscardWithPaging` (the 400 for paging without ordering).
-- MTA: `statenIslandRailwayFeed` and `lirrAlertsFeed` (GTFS-realtime bytes),
-  `mtaFeedNoSuchKey` (the HTTP 200 XML a wrong feed path gets),
-  `mtaGatewayForbidden`, `gtfsStaticHeadHeaders`, `gtfsStaticZipStart`,
-  `gtfsStaticAccessDenied` and `busTimeKeyRequired`.
-
-### `@nyc-transit-kit/fixtures/HttpTest`
+### `@nyc-transit-kit/soda3/testing/TestHttpClient`
 
 | Export | What it does |
 | --- | --- |
-| `layer(handler)` | An `HttpClient` that answers each request with `handler`, which returns a web `Response` or an Effect of one, plus the `Requests` it records. |
-| `soda3(handler)` | `layer`, except that it refuses what SODA3 refuses, with SODA3's real answers: query and export without `X-App-Token` get the 403, `export.json` and `export.geojson` the 406, and paging with `orderingSpecifier: "discard"` the 400. |
+| `layer(...handlers)` | An `HttpClient` that runs the real client pipeline and answers each request with the first handler that answers it, plus the `TestHttpClient` that records it. A handler returns a web `Response`, an Effect of one, or `undefined` to pass. A request no handler answers dies with `UnhandledRequest`, so it is never retried. |
 | `requests` | Every request sent so far, oldest first. |
-| `Requests`, `SentRequest`, `Handler` | The recording service and types. A `SentRequest` has `method`, `url` (a `URL`), `headers` and `body` (parsed JSON, text, or `undefined`). |
+| `failNext(...faults)` | Queues faults for the next requests, one each, in order: `Respond` answers with its `response`, `Disconnect` fails with a `TransportError`, and `Stall` never answers, so your timeout fires once the `TestClock` passes it. Every request is recorded, faulted or not. |
+| `TestHttpClient`, `SentRequest`, `Handler`, `Fault` | The service holding the request log and the fault queue, and the types. A `SentRequest` has `method`, `url` (a `URL`), `headers` and `body` (parsed JSON, text, or `undefined`). |
+| `UnhandledRequest`, `ConformanceFailure` | The defect for a request no handler answered, and the failure of a `conformance` rule, with its `rule`, `expected` and `actual`. |
 
-### `@nyc-transit-kit/fixtures`
+### `@nyc-transit-kit/soda3/testing/TestSoda3`
 
-The root re-exports `HttpTest` and `Samples` as namespaces.
+| Export | What it does |
+| --- | --- |
+| `handler(options?)` | A `TestHttpClient` handler that answers like SODA3 and Discovery, with Socrata's real answers: SODA3 without `X-App-Token` gets the 403, `export.json` and `export.geojson` the 406, and paging with `orderingSpecifier: "discard"` the 400. `query.json` on a dataset in `datasets` gets its rows, or the 1-indexed page asked for; it runs no SoQL. A Discovery search gets the `catalog` entries on its `domains` and `ids`. Anything else passes. |
+| `layer(options?)` | `TestHttpClient.layer(handler(options))`. |
+| `conformance(target)` | The rules SODA3 and Discovery obey, as Effects keyed by rule name, each failing with a `ConformanceFailure`. Run them against `layer()` in your tests, or against the live API with a `target` of `domain`, `dataset` and `appToken`. |
+| `Options`, `CatalogEntry`, `Target`, `Rule` | The types. |
+
+### `@nyc-transit-kit/soda3/testing/Samples`
+
+Socrata's answers, cut down: `catalogSearchResponse`, `discoveryNoResults`
+(what Discovery sends for an unknown id), `discoveryDomainNotFound`,
+`authenticationRequired` (the 403 SODA3 sends without a token),
+`invalidAppToken` (the 403 for a wrong one), `noSuchColumn` (a 400 query
+error), `exportTypeUnavailable` (the 406 for `json` and `geojson` exports) and
+`discardWithPaging` (the 400 for paging without ordering).
+
+### `@nyc-transit-kit/nyc-open-data/testing/Samples`
+
+NYC DOT answers from SODA3, system columns included: `trafficSpeedRows`,
+`trafficVolumeRows` and `busLaneRows`, `trafficSpeedQueensCount` and
+`trafficSpeedCount` (counts arrive as text) and `trafficSpeedCsv` (an
+`export.csv`).
+
+### `@nyc-transit-kit/mta/testing/TestMta`
+
+| Export | What it does |
+| --- | --- |
+| `handler(options?)` | A `TestHttpClient` handler that answers like the MTA. It serves each feed in `gtfsRealtime`, `elevatorEscalator` and `gtfsStatic` at its URL, by feed name; a known feed they leave out passes. The rest gets the MTA's own answers: a gateway path with no feed behind it gets HTTP 200 with S3's `NoSuchKey` XML, the gateway refuses HEAD and the routes it does not serve with 403, the static bucket answers a missing zip with 403 and S3's `AccessDenied` XML, and Bus Time answers a request without a `key` with 401. |
+| `layer(options?)` | `TestHttpClient.layer(handler(options))`. |
+| `conformance()` | The MTA's refusals, as Effects keyed by rule name, each failing with a `ConformanceFailure`. None downloads a feed. |
+| `Options`, `StaticZip`, `Rule` | The types. A `StaticZip` holds the `headers` a HEAD answers with and the `bytes` a GET sends. |
+
+### `@nyc-transit-kit/mta/testing/Samples`
+
+The MTA's answers, cut down: `statenIslandRailwayFeed` and `lirrAlertsFeed`
+(GTFS-realtime bytes), `elevatorOutageRows`, `elevatorEquipmentRows`,
+`mtaOpenDataCatalogRows` (a SODA3 answer, system columns included),
+`mtaFeedNoSuchKey` (the HTTP 200 XML a wrong feed path gets),
+`mtaGatewayForbidden`, `gtfsStaticHeadHeaders`, `gtfsStaticZipStart`,
+`gtfsStaticAccessDenied` and `busTimeKeyRequired`.
 
 ## @nyc-transit-kit/cli
 

@@ -14,12 +14,6 @@
       "consumers": ["npm-cli"]
     },
     {
-      "id": "npm-fixtures",
-      "path": ".release/npm/fixtures",
-      "format": "directory",
-      "consumers": ["npm-fixtures"]
-    },
-    {
       "id": "npm-mta",
       "path": ".release/npm/mta",
       "format": "directory",
@@ -56,12 +50,6 @@
       "consumers": ["github"]
     },
     {
-      "id": "github-fixtures-tarball",
-      "path": ".release/artifacts/nyc-transit-kit-fixtures-0.3.0.tgz",
-      "format": "tarball",
-      "consumers": ["github"]
-    },
-    {
       "id": "github-mta-tarball",
       "path": ".release/artifacts/nyc-transit-kit-mta-0.3.0.tgz",
       "format": "tarball",
@@ -81,24 +69,6 @@
     }
   ],
   "targets": [
-    {
-      "_tag": "NpmRegistryTarget",
-      "id": "npm-fixtures",
-      "registry": "https://registry.npmjs.org",
-      "packageName": "@nyc-transit-kit/fixtures",
-      "packagePath": ".release/npm/fixtures",
-      "access": "public",
-      "dryRunSupport": "native",
-      "mutability": "immutable",
-      "recovery": "publish-new-version",
-      "trustedPublishing": {
-        "provider": "github-actions",
-        "workflow": "release.yml",
-        "packageExists": true,
-        "verifyPackageExists": true
-      },
-      "provenance": true
-    },
     {
       "_tag": "NpmRegistryTarget",
       "id": "npm-soda3",
