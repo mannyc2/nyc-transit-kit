@@ -359,7 +359,7 @@ The app. Its modules let you drive the CLI from code and read what it prints.
 | --- | --- |
 | `Envelope` | Schema of what `ntk --json` prints: `{ ok: true, data, meta }` or `{ ok: false, error, meta }`. |
 | `Meta`, `ErrorDetail`, `ApiFamily` | Its parts. |
-| `schemaVersion` | `0.2.0`. It changes whenever the envelope or an error code changes. |
+| `schemaVersion` | `0.3.0`, which added the `internal-error` code. It changes whenever the envelope or an error code changes. |
 
 ```ts
 import * as Envelope from "@nyc-transit-kit/cli/Envelope"
@@ -419,8 +419,9 @@ entity. `range-probe` asks for bytes `0..N` of an export: `receivedBytes` above
 An envelope is either `{ ok: true, data, meta }` or
 `{ ok: false, error: { code, message }, meta }`, where `meta` holds `apiFamily`,
 `generatedAt` and `schemaVersion`. The process exits 0 on success and 1 on
-failure. Transient failures (network, 408, 429, 5xx) are retried twice with
-exponential backoff from 250 ms, waiting at least as long as `Retry-After` asks.
+failure, a command that dies included. Logs go to stderr. Transient failures
+(network, 408, 429, 5xx) are retried twice with exponential backoff from
+250 ms, waiting at least as long as `Retry-After` asks.
 
 | Error code | Cause |
 | --- | --- |
@@ -435,6 +436,7 @@ exponential backoff from 250 ms, waiting at least as long as `Retry-After` asks.
 | `missing-option`, `missing-argument`, `invalid-option`, `unknown-option`, `duplicate-option`, `unexpected-argument` | The arguments did not parse. |
 | `unknown-command`, `missing-command` | No such command, or a command group without a subcommand. |
 | `command-failed` | A command reported its own failure. |
+| `internal-error` | A bug in ntk: a command died instead of failing. The log on stderr has the details. |
 
 | Environment variable | Read by |
 | --- | --- |

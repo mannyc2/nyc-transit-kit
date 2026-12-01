@@ -8,6 +8,7 @@ import * as NycOpenDataSamples from "@nyc-transit-kit/nyc-open-data/testing/Samp
 import * as Soda3Samples from "@nyc-transit-kit/soda3/testing/Samples"
 import * as TestHttpClient from "@nyc-transit-kit/soda3/testing/TestHttpClient"
 import * as TestSoda3 from "@nyc-transit-kit/soda3/testing/TestSoda3"
+import * as Cause from "effect/Cause"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -25,6 +26,7 @@ import * as TestConsole from "effect/testing/TestConsole"
 import * as BuildInfo from "../src/BuildInfo"
 import * as Cli from "../src/Cli"
 import { Envelope, schemaVersion } from "../src/Envelope"
+import * as Output from "../src/Output"
 
 interface Ran {
   readonly exit: Exit.Exit<unknown, unknown>
@@ -231,6 +233,23 @@ describe("errors", () => {
         )
       )
     )
+  )
+
+  it.effect("a command that dies still writes one envelope, and its log goes to stderr", () =>
+    Effect.gen(function* () {
+      // With no network, the request dies with UnhandledRequest: a defect, not a failure.
+      const ran = yield* ntk(["--json", "mta", "gtfs-rt", "probe", ...sir])
+      expect(yield* envelope(ran)).toMatchObject({
+        ok: false,
+        error: { code: "internal-error", message: `No handler answered GET ${sirUrl}` },
+        meta: { apiFamily: "mta" }
+      })
+      expect(ran.logs).toEqual([])
+      expect(ran.errors.join("\n")).toContain("UnhandledRequest")
+      // Already reported, so runMain logs nothing after the envelope, and the run exits 1.
+      const failure = Exit.isFailure(ran.exit) ? Cause.squash(ran.exit.cause) : undefined
+      expect(failure).toBeInstanceOf(Output.Reported)
+    }).pipe(Effect.provide(world()))
   )
 
   it.effect("without --json a failure is one line on stderr", () =>

@@ -1,6 +1,7 @@
 /**
  * The `ntk` command tree and one run of it.
  */
+import * as Cause from "effect/Cause"
 import * as Console from "effect/Console"
 import * as CliError from "effect/cli/CliError"
 import * as CliOutput from "effect/cli/CliOutput"
@@ -10,6 +11,7 @@ import * as GlobalFlag from "effect/cli/GlobalFlag"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Ref from "effect/Ref"
+import * as References from "effect/References"
 import * as BuildInfo from "./BuildInfo"
 import { mtaCommand } from "./commands/Mta"
 import { nycDotCommand, nycOpenDataCommand } from "./commands/NycOpenData"
@@ -75,7 +77,9 @@ const collectingConsole = (printed: Array<string>): Console.Console => ({
 /**
  * One CLI run against the `HttpClient` and platform services in context.
  * `--json`, `--dry-run` and `--version` are read from argv first because they
- * decide how everything after them is reported, parse errors included.
+ * decide how everything after them is reported, parse errors included. A
+ * command answers with one result even when it dies, and logs go to stderr, so
+ * stdout holds nothing but that result.
  */
 export const run = Effect.fn("Cli.run")(function* (args: ReadonlyArray<string>) {
   const json = args.includes("--json")
@@ -135,6 +139,14 @@ export const run = Effect.fn("Cli.run")(function* (args: ReadonlyArray<string>) 
         return yield* new Output.Reported()
       })
     ),
-    Effect.provide(Layer.mergeAll(output, io))
+    // Effect.catch skips defects, so without this a dying command would print no envelope.
+    Effect.catchCauseFilter(Cause.findDefect, (defect, cause) =>
+      Effect.logError(cause).pipe(
+        Effect.andThen(Output.failure(apiFamily, Output.defectDetail(defect))),
+        Effect.andThen(Effect.fail(new Output.Reported()))
+      )
+    ),
+    Effect.provide(Layer.mergeAll(output, io)),
+    Effect.provideService(References.LogToStderr, true)
   )
 })

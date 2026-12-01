@@ -148,3 +148,9 @@ export const errorDetail = (error: CommandError): ErrorDetail => {
       return { code: cliCodes[error._tag], message: error.message }
   }
 }
+
+/** A command that dies has hit a bug in ntk, not a provider's refusal; the log on stderr has the stack. */
+export const defectDetail = (defect: unknown): ErrorDetail => ({
+  code: "internal-error",
+  message: defect instanceof Error ? defect.message : String(defect)
+})
