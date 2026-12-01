@@ -12,13 +12,21 @@ import type * as CliError from "effect/cli/CliError"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpClientError from "effect/http/HttpClientError"
+import * as JsonPointer from "effect/JsonPointer"
 import * as Layer from "effect/Layer"
 import type * as PlatformError from "effect/PlatformError"
 import * as Runtime from "effect/Runtime"
 import * as Schema from "effect/Schema"
+import * as SchemaIssue from "effect/SchemaIssue"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
-import { type ApiFamily, Envelope, type ErrorDetail, schemaVersion } from "./Envelope"
+import {
+  type ApiFamily,
+  Envelope,
+  type ErrorCode,
+  type ErrorDetail,
+  schemaVersion
+} from "./Envelope"
 
 export class Output extends Context.Service<
   Output,
@@ -94,7 +102,7 @@ const httpCodes = {
   StatusCodeError: "http-status",
   DecodeError: "response-decode-error",
   EmptyBodyError: "empty-response"
-} satisfies Record<HttpClientError.HttpClientErrorReason["_tag"], string>
+} satisfies Record<HttpClientError.HttpClientErrorReason["_tag"], ErrorCode>
 
 const cliCodes = {
   UnrecognizedOption: "unknown-option",
@@ -107,10 +115,28 @@ const cliCodes = {
   ValidationError: "invalid-option",
   ShowHelp: "missing-command",
   UserError: "command-failed"
-} satisfies Record<CliError.CliError["_tag"], string>
+} satisfies Record<CliError.CliError["_tag"], ErrorCode>
 
 // Flags that fall back to an environment variable; a missing-flag error names both.
 const environmentFallbacks: Readonly<Record<string, string>> = { "app-token": "SOCRATA_APP_TOKEN" }
+
+const standardIssues = SchemaIssue.makeFormatterStandardSchemaV1()
+
+const pointer = (path: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> = []) =>
+  path
+    .map((segment) => String(typeof segment === "object" ? segment.key : segment))
+    .map((key) => `/${JsonPointer.escapeToken(key)}`)
+    .join("")
+
+// `message` stays the formatter's text for readers of 0.2; `issues` locates each failure.
+const schemaErrorDetail = (error: Schema.SchemaError): ErrorDetail => ({
+  code: "unexpected-response",
+  message: error.message,
+  issues: standardIssues(error.issue).issues.map((issue) => ({
+    path: pointer(issue.path),
+    message: issue.message
+  }))
+})
 
 /** Stable error codes for the JSON contract. A new error type does not compile until it has one. */
 export const errorDetail = (error: CommandError): ErrorDetail => {
@@ -129,7 +155,7 @@ export const errorDetail = (error: CommandError): ErrorDetail => {
     case "DatasetNotFound":
       return { code: "dataset-not-found", message: error.message }
     case "SchemaError":
-      return { code: "unexpected-response", message: error.message }
+      return schemaErrorDetail(error)
     case "GtfsRealtimeDecodeError":
       return { code: "not-gtfs-realtime", message: error.message }
     case "PlatformError":

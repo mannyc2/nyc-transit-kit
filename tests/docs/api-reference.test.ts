@@ -2,6 +2,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
+import { ErrorCode } from "../../apps/cli/src/Envelope"
 import { readManifest, rootPath, workspaces } from "../architecture/helpers"
 
 const read = (path: string) => Bun.file(join(rootPath, path)).text()
@@ -165,7 +166,7 @@ const documentedExports: Readonly<Record<string, ReadonlyArray<string>>> = {
   ],
   "@nyc-transit-kit/cli": ["Cli", "Envelope", "ReleaseManifest"],
   "@nyc-transit-kit/cli/Cli": ["run", "command"],
-  "@nyc-transit-kit/cli/Envelope": ["Envelope", "ApiFamily", "schemaVersion"],
+  "@nyc-transit-kit/cli/Envelope": ["Envelope", "ErrorCode", "Issue", "ApiFamily", "schemaVersion"],
   "@nyc-transit-kit/cli/ReleaseManifest": ["ReleaseManifest", "Artifact"]
 }
 
@@ -270,6 +271,19 @@ describe("API reference", () => {
       }
     }
     expect(missing).toEqual([])
+  })
+
+  it("lists exactly the error codes the envelope allows", async () => {
+    const reference = await read("docs/api-reference.md")
+    const table =
+      reference.slice(reference.indexOf("| Error code | Cause |")).split("\n\n")[0] ?? ""
+    const documented = table
+      .split("\n")
+      .slice(2)
+      .flatMap((row) =>
+        Array.from((row.split("|")[1] ?? "").matchAll(/`([a-z-]+)`/g), (match) => match[1] ?? "")
+      )
+    expect(documented.toSorted()).toEqual(ErrorCode.literals.toSorted())
   })
 
   it("links the provider coverage policy from public docs", async () => {

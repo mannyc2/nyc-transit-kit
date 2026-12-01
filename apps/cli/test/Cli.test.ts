@@ -279,6 +279,57 @@ describe("errors", () => {
     )
   )
 
+  it.effect("an envelope with a code outside the table does not decode", () =>
+    Effect.gen(function* () {
+      const ran = yield* ntk(["--json", "definitely-not"])
+      const line = ran.stdout.trim()
+      expect(yield* envelope(ran)).toMatchObject({ error: { code: "unknown-command" } })
+      const renamed = line.replace('"code":"unknown-command"', '"code":"no-such-command"')
+      expect(renamed).not.toBe(line)
+      const decoded = yield* Effect.exit(decodeEnvelope(renamed))
+      expect(Exit.isFailure(decoded)).toBe(true)
+    }).pipe(Effect.provide(world()))
+  )
+
+  it.effect("a row that breaks its schema is located by a JSON Pointer", () =>
+    Effect.gen(function* () {
+      const ran = yield* ntk([
+        "--json",
+        "mta",
+        "elevator-escalator",
+        "--feed",
+        "elevator-escalator-equipment"
+      ])
+      const result = yield* envelope(ran)
+      expect(result).toMatchObject({
+        ok: false,
+        error: {
+          code: "unexpected-response",
+          issues: [{ path: "/1/equipmentno", message: "Missing key" }]
+        },
+        meta: { apiFamily: "mta" }
+      })
+      // `message` keeps the text it had before `issues` existed.
+      expect(result.ok ? undefined : result.error.message).toBe(
+        'Missing key\n  at [1]["equipmentno"]'
+      )
+    }).pipe(
+      Effect.provide(
+        world(
+          // An outage row, second, in the equipment feed.
+          TestMta.layer({
+            elevatorEscalator: {
+              "elevator-escalator-equipment": [
+                ...MtaSamples.elevatorEquipmentRows,
+                MtaSamples.elevatorOutageRows[0]
+              ]
+            }
+          })
+        )
+      )
+    )
+  )
+
   it.effect("a command that dies still writes one envelope, and its log goes to stderr", () =>
     Effect.gen(function* () {
       // With no network, the request dies with UnhandledRequest: a defect, not a failure.

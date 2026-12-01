@@ -358,8 +358,9 @@ The app. Its modules let you drive the CLI from code and read what it prints.
 | Export | What it does |
 | --- | --- |
 | `Envelope` | Schema of what `ntk --json` prints: `{ ok: true, data, meta }` or `{ ok: false, error, meta }`. |
-| `Meta`, `ErrorDetail`, `ApiFamily` | Its parts. |
-| `schemaVersion` | `0.3.0`, which added the `internal-error` code. It changes whenever the envelope or an error code changes. |
+| `Meta`, `ErrorDetail`, `Issue`, `ApiFamily` | Its parts. |
+| `ErrorCode` | The closed table of error codes below. An envelope with any other code fails to decode. |
+| `schemaVersion` | `0.3.0`, which added the `internal-error` code, closed `code` to `ErrorCode` and added `issues`. It changes whenever the envelope or an error code changes. |
 
 ```ts
 import * as Envelope from "@nyc-transit-kit/cli/Envelope"
@@ -417,15 +418,17 @@ entity. `range-probe` asks for bytes `0..N` of an export: `receivedBytes` above
 | `--version`, `-v` | Version. With `--json`: version, schema version, commit and build target. |
 
 An envelope is either `{ ok: true, data, meta }` or
-`{ ok: false, error: { code, message }, meta }`, where `meta` holds `apiFamily`,
-`generatedAt` and `schemaVersion`. The process exits 0 on success and 1 on
-failure, a command that dies included. Logs go to stderr. A transient failure
-(network, timeout, 408, 429, 5xx) is retried twice, after a jittered
-exponential backoff from 250 ms, so a call sends at most three requests. A
-`Retry-After` of up to 60 s is honoured; a longer one fails the run at once
-with the provider's answer. Each attempt gets 30 s to answer and a whole call
-2 minutes. A response body that sends nothing for 30 s fails the run with
-`network-error`.
+`{ ok: false, error: { code, message, issues? }, meta }`, where `meta` holds
+`apiFamily`, `generatedAt` and `schemaVersion`. An `unexpected-response` error
+also carries `issues`, one `{ path, message }` per failure, where `path` is a
+JSON Pointer into the response: `/1/equipmentno` is the second row's
+`equipmentno`. The process exits 0 on success and 1 on failure, a command that
+dies included. Logs go to stderr. A transient failure (network, timeout, 408,
+429, 5xx) is retried twice, after a jittered exponential backoff from 250 ms,
+so a call sends at most three requests. A `Retry-After` of up to 60 s is
+honoured; a longer one fails the run at once with the provider's answer. Each
+attempt gets 30 s to answer and a whole call 2 minutes. A response body that
+sends nothing for 30 s fails the run with `network-error`.
 
 | Error code | Cause |
 | --- | --- |
@@ -434,7 +437,7 @@ with the provider's answer. Each attempt gets 30 s to answer and a whole call
 | `http-status` | A non-Socrata provider answered with a non-2xx status. |
 | `network-error` | The request did not complete, or took too long: no answer in time, or a body that stopped sending. |
 | `invalid-url`, `request-encode-error`, `response-decode-error`, `empty-response` | The other `HttpClientError` reasons. |
-| `unexpected-response` | The response did not match its schema. |
+| `unexpected-response` | The response did not match its schema; `issues` says where. |
 | `not-gtfs-realtime` | The bytes are not a GTFS-realtime FeedMessage. |
 | `file-error` | Reading or writing a file failed. |
 | `missing-option`, `missing-argument`, `invalid-option`, `unknown-option`, `duplicate-option`, `unexpected-argument` | The arguments did not parse. |
