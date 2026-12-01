@@ -47,6 +47,7 @@ export const allowedUnstableModules: Readonly<Record<string, ReadonlyArray<strin
     "effect/cli",
     "effect/FileSystem",
     "effect/http",
+    "effect/Path",
     "effect/PlatformError",
     "effect/Stdio"
   ]
