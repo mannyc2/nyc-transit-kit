@@ -99,8 +99,9 @@ For SODA3, provide `Soda3Client.layer` over `HttpTest.soda3`, as in
 
 | Step | Guards |
 | --- | --- |
-| `check:types` | `tsc` over the whole repository, then the published sources alone under the strictest consumer settings (`tsconfig.published.json`): no Bun or Node types, `noPropertyAccessFromIndexSignature`, `isolatedModules`. |
-| `check:effect` | Effect language-service diagnostics, strict. |
+| `check:types` | `tsc` (TypeScript 7 with the Effect language service) over the whole repository, then the published sources alone under the strictest consumer settings (`tsconfig.published.json`): no Bun or Node types, `noPropertyAccessFromIndexSignature`, `isolatedModules`. |
+| `check:consumers` | The published sources again with TypeScript 5.9, the oldest TypeScript Effect supports. Packages ship TypeScript source, so a consumer's compiler checks them. |
+| `check:lint` | Oxlint, type-aware, with the Effect rules in `.oxlintrc.json`. Warnings fail. `bun run lint:fix` applies the fixes the rules offer. |
 | `check:style` | Biome. |
 | `test` | Package, CLI, architecture and docs tests. |
 | `check:package` | Packed archives: no `workspace:`, `catalog:` or `file:` specs, no private paths. |
@@ -115,6 +116,8 @@ reads is documented.
 
 ## Effect tooling
 
-`bun install` runs `effect-language-service patch`, so `tsc` reports Effect
-diagnostics. Point your editor at the workspace TypeScript to see them while
-editing.
+`bun install` runs `effect-tsgo patch --oxlint`. Effect diagnostics come from
+Oxlint: `bun run check:lint` in CI, and the Oxc extension in the editor.
+`tsconfig.json` turns the plugin's own `diagnostics` off so nothing is reported
+twice; the TypeScript 7 extension still gives Effect quick info, completions
+and refactors. `.vscode/` lists the extensions and settings.

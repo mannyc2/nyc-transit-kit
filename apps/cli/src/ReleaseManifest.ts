@@ -14,18 +14,23 @@ export type Architecture = typeof Architecture.Type
 export const Libc = Schema.Literals(["glibc", "musl"])
 export type Libc = typeof Libc.Type
 
-export class Artifact extends Schema.Class<Artifact>("CliReleaseArtifact")({
+export class Artifact extends Schema.Class<Artifact, { readonly brand: unique symbol }>(
+  "CliReleaseArtifact"
+)({
   platform: Platform,
   arch: Architecture,
   libc: Schema.optionalKey(Libc),
   url: Schema.String,
   sha256: Schema.String,
-  size: Schema.Number,
+  size: Schema.Finite,
   signed: Schema.Boolean,
   notarized: Schema.optionalKey(Schema.Boolean)
 }) {}
 
-export class ReleaseManifest extends Schema.Class<ReleaseManifest>("CliReleaseManifest")({
+export class ReleaseManifest extends Schema.Class<
+  ReleaseManifest,
+  { readonly brand: unique symbol }
+>("CliReleaseManifest")({
   manifestVersion: ManifestVersion,
   packageName: Schema.String,
   version: Schema.String,

@@ -38,16 +38,22 @@ export interface DatasetRef {
 /** The dataset's page, `https://{domain}/d/{id}`. */
 export const datasetUrl = (ref: DatasetRef) => `https://${ref.domain}/d/${ref.datasetId}`
 
+/** Days in each month of a common year. */
+const monthLengths: ReadonlyArray<number> = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+const isLeapYear = (year: number) => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+
 const isCalendarDate = (value: string) => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
   if (match === null) {
     return false
   }
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])]
-  const date = new Date(Date.UTC(year, month - 1, day))
-  return (
-    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-  )
+  const monthLength = monthLengths[month - 1]
+  if (monthLength === undefined) {
+    return false
+  }
+  return day >= 1 && day <= (month === 2 && isLeapYear(year) ? 29 : monthLength)
 }
 
 /** A calendar date, `YYYY-MM-DD`. */

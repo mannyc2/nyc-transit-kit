@@ -54,7 +54,9 @@ apps can depend on without inheriting anyone's product pipeline.
   `ConfigProvider` outside `apps/cli`.
 - Errors are `Schema.TaggedError`s that keep the provider's own sentence, such as
   Socrata's "This request must be authenticated or have an application token".
-- Service keys are `@nyc-transit-kit/<workspace>/<ClassName>`.
+- Service keys are `@nyc-transit-kit/<workspace>/<Module>/<ClassName>`, or
+  `@nyc-transit-kit/<workspace>/<Module>` for a class named after its module,
+  as Oxlint's `deterministic-keys` rule computes them.
 - The lint guards in `tests/architecture/package-boundaries.test.ts` are the
   design guide's table: no `as unknown as`, no wall-clock reads, no module `let`,
   no `Effect.promise`, no `new Error`, no `Effect.run*`, no global `fetch`.

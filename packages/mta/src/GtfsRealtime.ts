@@ -55,7 +55,7 @@ export class GtfsRealtimeDecodeError extends Schema.TaggedError<GtfsRealtimeDeco
   { cause: Schema.Defect() }
 ) {
   override get message() {
-    return `The bytes are not a GTFS-realtime FeedMessage (${this.cause})`
+    return `The bytes are not a GTFS-realtime FeedMessage (${String(this.cause)})`
   }
 }
 

@@ -1,5 +1,5 @@
 import { readdir } from "node:fs/promises"
-import { basename, join } from "node:path"
+import { basename, join, relative } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import {
   allowedInternalDependencies,
@@ -82,7 +82,9 @@ describe("public modules", () => {
       if (workspace.kind === "package") {
         const expected = (await moduleNames(workspace)).map((name) => `./${name}`)
         if (exported.toSorted().join() !== expected.join()) {
-          offenders.push(`${workspace.name}: exports ${exported} instead of ${expected}`)
+          offenders.push(
+            `${workspace.name}: exports ${exported.join(", ")} instead of ${expected.join(", ")}`
+          )
         }
       }
       // index.ts re-exports each public module under its own name, and nothing else.
@@ -94,7 +96,9 @@ describe("public modules", () => {
       }
       const reexported = barrel.map((match) => `./${match?.[1]}`).toSorted()
       if (reexported.join() !== exported.toSorted().join()) {
-        offenders.push(`${workspace.name}: index.ts re-exports ${reexported}, not ${exported}`)
+        offenders.push(
+          `${workspace.name}: index.ts re-exports ${reexported.join(", ")}, not ${exported.join(", ")}`
+        )
       }
     }
     expect(offenders).toEqual([])
@@ -239,16 +243,24 @@ describe("Effect style", () => {
     expect(offenders).toEqual([])
   })
 
-  it("names each service key @nyc-transit-kit/<workspace>/<ClassName>", async () => {
+  it("names each service key @nyc-transit-kit/<workspace>/<Module>/<ClassName>", async () => {
     const offenders: Array<string> = []
     for (const workspace of workspaces) {
       for (const file of await codeFiles(workspace, ["src"])) {
         const source = await Bun.file(file).text()
+        // The module's path under src, as Oxlint's deterministic-keys rule builds the key:
+        // `Http` for src/Http.ts, `commands/Mta` for src/commands/Mta.ts.
+        const modulePath = relative(join(workspace.path, "src"), file).replace(/\.ts$/, "")
         for (const [, className, key] of source.matchAll(
           /class (\w+) extends Context\.Service<[\s\S]*?>\(\)\(\s*"([^"]+)"/g
         )) {
-          if (key !== `@nyc-transit-kit/${workspace.name}/${className}`) {
-            offenders.push(`${display(file)}: ${className} has key ${key}`)
+          // A class named after its module is not named twice: `@nyc-transit-kit/cli/Output`.
+          const expected =
+            basename(modulePath) === className
+              ? `@nyc-transit-kit/${workspace.name}/${modulePath}`
+              : `@nyc-transit-kit/${workspace.name}/${modulePath}/${className}`
+          if (key !== expected) {
+            offenders.push(`${display(file)}: ${className} has key ${key}, not ${expected}`)
           }
         }
       }

@@ -38,7 +38,7 @@ export interface RecordedRequest {
 }
 
 export class DryRun extends Context.Service<DryRun, Ref.Ref<ReadonlyArray<RecordedRequest>>>()(
-  "@nyc-transit-kit/cli/DryRun"
+  "@nyc-transit-kit/cli/Http/DryRun"
 ) {}
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))

@@ -41,12 +41,14 @@ export const expectedEffectVersion = "4.1.7"
  */
 export const expectedEffectPeerRange = "~4.1.7"
 export const expectedEffectToolingVersions: Readonly<Record<string, string>> = {
-  "@effect/language-service": "0.87.5"
+  "@effect/tsgo": "0.74.1"
 }
 export const expectedRootToolingCatalogVersions: Readonly<Record<string, string>> = {
   "@biomejs/biome": "2.5.0",
   "@types/bun": "1.3.14",
-  typescript: "6.0.3",
+  oxlint: "1.95.0",
+  "oxlint-tsgolint": "7.0.2009",
+  typescript: "7.0.2",
   vitest: "5.0.5"
 }
 

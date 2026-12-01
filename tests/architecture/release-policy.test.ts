@@ -1,7 +1,6 @@
 import { join } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
-import ts from "typescript"
 import { classifyReleaseState } from "../../scripts/check-release-remote-state"
 import {
   dependencyGroups,
@@ -35,25 +34,24 @@ describe("release policy", () => {
 
   it("runs the Effect language service over the whole workspace", async () => {
     const { scripts } = await readManifest(rootPath)
-    // tsconfig.json has comments, so TypeScript reads it.
-    const tsconfig = ts.readConfigFile(join(rootPath, "tsconfig.json"), ts.sys.readFile)
-    const plugins: ReadonlyArray<{ readonly name?: string }> =
-      tsconfig.config?.compilerOptions?.plugins ?? []
+    // tsconfig.json has comments; TypeScript 7 has no JS API, so Bun reads it as JSONC.
+    const tsconfig = Bun.JSONC.parse(await Bun.file(join(rootPath, "tsconfig.json")).text()) as {
+      readonly compilerOptions?: { readonly plugins?: ReadonlyArray<{ readonly name?: string }> }
+    }
+    const plugins = tsconfig.compilerOptions?.plugins ?? []
     const offenders: Array<string> = []
 
     // The installed effect package, with its AGENTS.md and source, is the API reference.
-    if (!scripts?.prepare?.includes("effect-language-service patch")) {
-      offenders.push("root prepare script must patch TypeScript with Effect diagnostics")
-    }
-    if (!scripts?.check?.includes("bun run check:effect")) {
-      offenders.push("root check script must run Effect language service diagnostics")
-    }
-    if (
-      !scripts?.["check:effect"]?.includes(
-        "effect-language-service diagnostics --project tsconfig.json"
+    if (!scripts?.prepare?.includes("effect-tsgo patch --oxlint")) {
+      offenders.push(
+        "root prepare script must patch TypeScript and Oxlint with the Effect integration"
       )
-    ) {
-      offenders.push("check:effect must run project-wide Effect diagnostics")
+    }
+    if (!scripts?.check?.includes("bun run check:lint")) {
+      offenders.push("root check script must run the Effect Oxlint rules")
+    }
+    if (!scripts?.["check:lint"]?.includes("effect-tsgo oxlint --type-aware")) {
+      offenders.push("check:lint must run type-aware Oxlint with the Effect rules")
     }
     if (!plugins.some((plugin) => plugin.name === "@effect/language-service")) {
       offenders.push("tsconfig.json must enable @effect/language-service")

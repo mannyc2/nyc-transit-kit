@@ -62,6 +62,9 @@ const gtfsStaticCommand = Command.make("gtfs-static").pipe(
 
 const realtimeFeed = { feed: feedFlag(GtfsRealtime.feeds), url: urlFlag }
 const encodeManifest = Schema.encodeEffect(GtfsRealtime.CaptureManifest)
+const encodeManifestFile = Schema.encodeEffect(
+  Schema.fromJsonString(GtfsRealtime.CaptureManifest, { space: 2 })
+)
 
 const gtfsRealtimeCommand = Command.make("gtfs-rt").pipe(
   Command.withShortDescription("MTA GTFS-realtime feeds."),
@@ -101,9 +104,10 @@ const gtfsRealtimeCommand = Command.make("gtfs-rt").pipe(
           const { feed, url } = target(GtfsRealtime.feeds, config)
           const { bytes, manifest } = yield* GtfsRealtime.capture(feed, url)
           const encoded = yield* Effect.orDie(encodeManifest(manifest))
+          const manifestJson = yield* Effect.orDie(encodeManifestFile(manifest))
           yield* writeFiles([
             { path: config.output, content: Stream.make(bytes) },
-            textFile(config.manifestOutput, `${JSON.stringify(encoded, null, 2)}\n`)
+            textFile(config.manifestOutput, `${manifestJson}\n`)
           ])
           yield* Output.success("mta", {
             output: config.output,

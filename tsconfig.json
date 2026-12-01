@@ -1,4 +1,5 @@
 {
+  "$schema": "./node_modules/@effect/tsgo/schema.json",
   // One program for the whole repository: apps, packages, their tests and the scripts.
   "compilerOptions": {
     "lib": ["ESNext"],
@@ -15,7 +16,28 @@
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
-    "plugins": [{ "name": "@effect/language-service" }]
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnostics": false,
+        "allowedUnstableApis": [
+          "effect/cli",
+          "effect/http",
+          "effect/Stdio",
+          "effect/FileSystem",
+          "effect/Path",
+          "effect/PlatformError",
+          "effect/crypto",
+          "effect/sql/Statement",
+          "effect/testing",
+          "@effect/platform-bun",
+          "@effect/platform-node-shared",
+          "@effect/vitest"
+        ],
+        "brandedSchemaClasses": ["Class", "TaggedClass", "Opaque"],
+        "namespaceImportPackages": ["effect", "@effect/platform-bun"]
+      }
+    ]
   },
   "include": [
     "apps/*/src",

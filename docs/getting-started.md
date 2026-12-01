@@ -26,7 +26,8 @@ Install only the provider packages you use. Each module is a namespace:
 | 0.3.0 | ~4.1.7 | peer dependency; the CLI pins 4.1.7 |
 
 Your compiler checks the kit's source with your settings, so the published
-modules are type-checked under TypeScript 6 with `strict`,
+modules are type-checked under TypeScript 7 and under TypeScript 5.9 (the
+oldest Effect supports) with `strict`,
 `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`,
 `noPropertyAccessFromIndexSignature`, `isolatedModules`,
 `verbatimModuleSyntax`, `module: Preserve` and `moduleResolution: Bundler`, and

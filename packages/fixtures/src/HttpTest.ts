@@ -32,7 +32,7 @@ export type Handler = (request: SentRequest) => Response | Effect.Effect<Respons
 
 /** Every request the test client was sent, oldest first. */
 export class Requests extends Context.Service<Requests, Ref.Ref<ReadonlyArray<SentRequest>>>()(
-  "@nyc-transit-kit/fixtures/Requests"
+  "@nyc-transit-kit/fixtures/HttpTest/Requests"
 ) {}
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))

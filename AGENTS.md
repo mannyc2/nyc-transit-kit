@@ -36,8 +36,10 @@ transit data. The standing decisions are in `SPEC.md`; read it first.
 - Downstream product logic stays out; see `docs/product-boundary.md`.
 - Packed manifests contain no `workspace:`, `catalog:`, `file:` or local paths.
   Internal dependencies are literal release versions.
-- `@effect/language-service` is root-only tooling; `bun install` patches it into
-  TypeScript.
+- `@effect/tsgo` is root-only tooling. `bun install` runs `effect-tsgo patch --oxlint`,
+  which patches TypeScript 7 (editor and `tsc`) and Oxlint (the Effect rules in
+  `.oxlintrc.json`). Bump `@effect/tsgo`, `typescript`, `oxlint` and
+  `oxlint-tsgolint` together, to versions the `@effect/tsgo` release supports.
 - `tools/release` is a standalone package with its own lockfile, so the release
   runner can stay on the Effect beta that `ts-release` 0.0.7 needs. Keep it out
   of the workspace until `ts-release` is upgraded.

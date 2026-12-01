@@ -33,7 +33,7 @@ export const query = Effect.fn("Dataset.query")(function* <
     datasetId: dataset.datasetId,
     query: Soql.selectAll(clauses)
   })
-  return yield* Schema.decodeUnknownEffect(Schema.Array(dataset.row))(rows)
+  return yield* Schema.decodeEffect(Schema.Array(dataset.row))(rows)
 })
 
 const oldestFirst = (dataset: Pick<Dataset, "timestampColumn">): Soql.OrderBy | undefined =>
@@ -58,7 +58,7 @@ export const stream = <Row extends Schema.Codec<unknown, unknown>>(
       query: Soql.selectAll({ ...clauses, orderBy: clauses.orderBy ?? oldestFirst(dataset) })
     },
     pageSize
-  ).pipe(Stream.mapEffect((row) => Schema.decodeUnknownEffect(dataset.row)(row)))
+  ).pipe(Stream.mapEffect((row) => Schema.decodeEffect(dataset.row)(row)))
 
 /** The dataset's SODA3 export as CSV bytes, narrowed by `body.query` when given. */
 export const exportBytes = (

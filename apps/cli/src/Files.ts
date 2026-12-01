@@ -24,19 +24,23 @@ export const writeFiles = Effect.fn("Files.writeFiles")(function* <E, R>(
   yield* Effect.forEach(
     outputs,
     ({ path, content }) => Stream.run(content, fs.sink(partial(path))),
-    { discard: true }
+    { discard: true, concurrency: 1 }
   ).pipe(
     Effect.onError(() =>
       Effect.forEach(outputs, ({ path }) => fs.remove(partial(path), { force: true }), {
-        discard: true
+        discard: true,
+        concurrency: 1
       }).pipe(Effect.ignore)
     )
   )
-  return yield* Effect.forEach(outputs, ({ path }) =>
-    fs.rename(partial(path), path).pipe(
-      Effect.andThen(fs.stat(path)),
-      Effect.map((info) => ({ path, bytes: Number(info.size) }))
-    )
+  return yield* Effect.forEach(
+    outputs,
+    ({ path }) =>
+      fs.rename(partial(path), path).pipe(
+        Effect.andThen(fs.stat(path)),
+        Effect.map((info) => ({ path, bytes: Number(info.size) }))
+      ),
+    { concurrency: 1 }
   )
 })
 
