@@ -2,8 +2,8 @@
  * MTA Bus Time SIRI JSON. Requests need a Bus Time API key; responses are not modelled.
  */
 import * as Effect from "effect/Effect"
-import * as HttpClient from "effect/http/HttpClient"
 import type * as Redacted from "effect/Redacted"
+import { okClient } from "./internal/Refusal"
 
 export const feeds = {
   "vehicle-monitoring": {
@@ -17,13 +17,17 @@ export const feeds = {
 }
 export type FeedName = keyof typeof feeds
 
-/** The feed as raw JSON. `key` travels as a query parameter, as Bus Time requires. */
+/**
+ * The feed as raw JSON. `key` travels as a query parameter, as Bus Time
+ * requires; spans and errors show it as `REDACTED`. A refusal's description is
+ * Bus Time's sentence, such as "API key required.".
+ */
 export const fetchJson = Effect.fn("BusTime.fetchJson")(function* (
   name: FeedName,
   key: Redacted.Redacted,
   query: Readonly<Record<string, string>> = {}
 ) {
-  const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
+  const client = yield* okClient
   const response = yield* client.get(feeds[name].url, { urlParams: { ...query, key } })
   return yield* response.json
 })

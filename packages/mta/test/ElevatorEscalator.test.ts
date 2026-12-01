@@ -38,6 +38,21 @@ it.effect("equipment rows decode with their own schema", () =>
   )
 )
 
+it.effect("a refusal carries the API gateway's own sentence", () =>
+  Effect.gen(function* () {
+    // The gateway refuses a route it does not serve.
+    const feed = {
+      ...ElevatorEscalator.feeds["elevator-escalator-current"],
+      url: "https://api-endpoint.mta.info/Dataservice/nyct_ene.json"
+    }
+    const error = yield* Effect.flip(ElevatorEscalator.fetchRows(feed))
+    expect(error).toMatchObject({
+      _tag: "HttpClientError",
+      reason: { _tag: "StatusCodeError", description: Samples.mtaGatewayForbidden.message }
+    })
+  }).pipe(Effect.provide(TestMta.layer()))
+)
+
 it.effect("outage rows are not equipment rows", () =>
   Effect.gen(function* () {
     const error = yield* Effect.flip(

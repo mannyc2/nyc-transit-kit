@@ -45,6 +45,21 @@ describe("probe", () => {
     }).pipe(Effect.provide(TestHttpClient.layer(() => new Response(null))))
   )
 
+  it.effect("reports a content-length that is not a byte count as null", () =>
+    Effect.gen(function* () {
+      for (const contentLength of ["", "abc", "-1", "1.5"]) {
+        const zip = {
+          headers: { ...Samples.gtfsStaticHeadHeaders, "content-length": contentLength },
+          bytes: Samples.gtfsStaticZipStart
+        }
+        const probed = yield* GtfsStatic.probe(statenIsland).pipe(
+          Effect.provide(TestMta.layer({ gtfsStatic: { "staten-island-bus": zip } }))
+        )
+        expect(probed.contentLength).toBeNull()
+      }
+    })
+  )
+
   it.effect("a missing zip fails with its status", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(

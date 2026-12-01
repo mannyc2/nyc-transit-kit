@@ -175,14 +175,16 @@ as namespaces.
 ## @nyc-transit-kit/mta
 
 MTA feeds served by the MTA, and MTA datasets on NYS Open Data. Each feed table
-is indexed by name, and each entry has a `title` and a `url`.
+is indexed by name, and each entry has a `title` and a `url`. A refusal fails
+with `HttpClientError`; when the API gateway or Bus Time says why, such as
+"Forbidden" or "API key required.", that sentence is its description.
 
 ### `@nyc-transit-kit/mta/GtfsStatic`
 
 | Export | What it does |
 | --- | --- |
 | `feeds` | `subway-regular`, `subway-supplemented`, `lirr`, `metro-north`, five borough bus feeds and `mta-bus-company`. Each has a `mode`. |
-| `probe(url)` | `HEAD` a GTFS zip: `url`, `contentType`, `contentLength`, `lastModified` and `etag`, each `null` when absent. |
+| `probe(url)` | `HEAD` a GTFS zip: `url`, `contentType`, `contentLength`, `lastModified` and `etag`, each `null` when absent. `contentLength` is also `null` when the header is not a byte count. |
 | `stream(url)` | The zip as a byte stream. |
 | `Feed`, `FeedName` | Types. |
 
@@ -195,7 +197,7 @@ is indexed by name, and each entry has a `title` and a `url`.
 | `decode(bytes)` | Fails with `GtfsRealtimeDecodeError` unless the bytes are a FeedMessage. The MTA answers a wrong feed path with HTTP 200 and an XML error, so decoding is the check. |
 | `summarize(message)` | Version, incrementality, header timestamp, and counts of entities, trip updates, vehicles and alerts. |
 | `toJson(message)` | The message as plain JSON: 64-bit integers become numbers, enums become names. |
-| `capture(feed, url)` | The raw bytes and a `CaptureManifest`: feed, URL, byte length, SHA-256 and capture time. Requires `Digest` (`effect/crypto/Digest`). Fails unless the bytes decode. |
+| `capture(feed, url)` | The raw bytes and a `CaptureManifest`: feed, URL, byte length, SHA-256 and capture time. The URL hides userinfo, the `key` parameter and the parameters `UrlParams.CurrentRedactedNames` names. Requires `Digest` (`effect/crypto/Digest`). Fails unless the bytes decode. |
 | `CaptureManifest` | Schema of the manifest. |
 | `GtfsRealtimeDecodeError`, `FeedMessage`, `Feed`, `FeedName` | The error, the message type from `gtfs-realtime-bindings`, and types. |
 
@@ -225,7 +227,7 @@ export const alertCounts = Effect.forEach(
 | Export | What it does |
 | --- | --- |
 | `feeds` | `vehicle-monitoring` and `stop-monitoring`. |
-| `fetchJson(name, key, query?)` | Bus Time SIRI JSON, not modelled. `key` is `Redacted` and travels as a query parameter, as Bus Time requires; without one Bus Time answers 401. |
+| `fetchJson(name, key, query?)` | Bus Time SIRI JSON, not modelled. `key` is `Redacted` and travels as a query parameter, as Bus Time requires; spans show it as `REDACTED`. Without one Bus Time answers 401. |
 | `FeedName` | Type. |
 
 ### `@nyc-transit-kit/mta/MtaOpenData`

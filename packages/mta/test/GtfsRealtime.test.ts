@@ -4,6 +4,7 @@ import * as TestHttpClient from "@nyc-transit-kit/soda3/testing/TestHttpClient"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
 import * as TestClock from "effect/testing/TestClock"
 import * as GtfsRealtime from "../src/GtfsRealtime"
 import * as Samples from "../src/testing/Samples"
@@ -85,6 +86,20 @@ describe("fetching", () => {
       )
     )
   )
+
+  it.effect("a refusal carries the API gateway's own sentence", () =>
+    Effect.gen(function* () {
+      // The gateway refuses a route it does not serve.
+      const error = yield* Effect.flip(
+        GtfsRealtime.fetchBytes("https://api-endpoint.mta.info/Dataservice/gtfs-lirr")
+      )
+      expect(error.reason).toMatchObject({
+        _tag: "StatusCodeError",
+        description: Samples.mtaGatewayForbidden.message
+      })
+      expect(error.message).toContain("Forbidden (403 GET")
+    }).pipe(Effect.provide(TestMta.layer()))
+  )
 })
 
 describe("capture", () => {
@@ -104,6 +119,28 @@ describe("capture", () => {
         capturedAt
       })
     }).pipe(Effect.provide(Layer.mergeAll(lirrFeed, BunCrypto.layerDigest)))
+  )
+
+  it.effect("the manifest hides secrets in the URL", () =>
+    Effect.gen(function* () {
+      const { manifest } = yield* GtfsRealtime.capture(
+        "alerts-lirr",
+        `https://user:pass@${lirrAlerts.slice("https://".length)}?key=mta-key&X-Amz-Signature=abc`
+      )
+      expect(manifest.url).toBe(
+        `https://REDACTED:REDACTED@${lirrAlerts.slice("https://".length)}?key=REDACTED&X-Amz-Signature=REDACTED`
+      )
+    }).pipe(Effect.provide(Layer.mergeAll(lirrFeed, BunCrypto.layerDigest)))
+  )
+
+  it.effect.prop(
+    "the manifest round-trips through its encoded form",
+    [GtfsRealtime.CaptureManifest],
+    ([manifest]) =>
+      Schema.encodeEffect(GtfsRealtime.CaptureManifest)(manifest).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(GtfsRealtime.CaptureManifest)),
+        Effect.map((back) => Schema.toEquivalence(GtfsRealtime.CaptureManifest)(manifest, back))
+      )
   )
 
   it.effect("bytes that are not GTFS-realtime are not captured", () =>

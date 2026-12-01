@@ -2,9 +2,9 @@
  * NYCT elevator and escalator outages and equipment, as JSON feeds.
  */
 import * as Effect from "effect/Effect"
-import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Schema from "effect/Schema"
+import { okClient } from "./internal/Refusal"
 
 const YesNo = Schema.Literals(["Y", "N"])
 const EquipmentType = Schema.Literals(["EL", "ES"])
@@ -84,7 +84,7 @@ export type FeedName = keyof typeof feeds
 export const fetchRows = Effect.fn("ElevatorEscalator.fetchRows")(function* <
   Row extends Schema.Codec<unknown, unknown>
 >(feed: Feed<Row>) {
-  const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
+  const client = yield* okClient
   const response = yield* client.get(feed.url)
   return yield* HttpClientResponse.schemaBodyJson(Schema.Array(feed.row))(response)
 })

@@ -4,9 +4,10 @@
 import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
-import * as HttpClient from "effect/http/HttpClient"
+import * as UrlParams from "effect/http/UrlParams"
 import * as Schema from "effect/Schema"
 import * as GtfsRealtimeBindings from "gtfs-realtime-bindings"
+import { okClient } from "./internal/Refusal"
 
 export interface Feed {
   readonly title: string
@@ -86,8 +87,9 @@ export const summarize = (message: FeedMessage) => {
   }
 }
 
+/** The feed's bytes. A refusal's description is the API gateway's sentence, such as "Forbidden". */
 export const fetchBytes = Effect.fn("GtfsRealtime.fetchBytes")(function* (url: string) {
-  const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
+  const client = yield* okClient
   const response = yield* client.get(url)
   return new Uint8Array(yield* response.arrayBuffer)
 })
@@ -108,15 +110,20 @@ export const CaptureManifest = Schema.Struct({
 })
 export type CaptureManifest = typeof CaptureManifest.Type
 
-/** Raw bytes for replay, and a manifest that ties them to the fetch. Fails unless the bytes decode. */
+/**
+ * Raw bytes for replay, and a manifest that ties them to the fetch. Fails
+ * unless the bytes decode. The manifest's `url` hides secrets: userinfo, the
+ * MTA's `key` parameter and the fiber's `UrlParams.CurrentRedactedNames`.
+ */
 export const capture = Effect.fn("GtfsRealtime.capture")(function* (feed: string, url: string) {
   const bytes = yield* fetchBytes(url)
   yield* decode(bytes)
   const digest = yield* Digest.Digest
   const sha256 = yield* digest.digestHex(Digest.sha256, bytes)
+  const redactedNames = yield* UrlParams.CurrentRedactedNames
   const manifest: CaptureManifest = {
     feed,
-    url,
+    url: UrlParams.redactUrl(url, [...redactedNames, "key"]),
     byteLength: bytes.byteLength,
     sha256,
     capturedAt: yield* DateTime.now
