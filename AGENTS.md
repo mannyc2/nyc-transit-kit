@@ -20,6 +20,10 @@ transit data. The standing decisions are in `SPEC.md`; read it first.
   using an API. There is no vendored Effect checkout.
 - Libraries peer `effect` at `~4.1.7`. The CLI pins `effect` and
   `@effect/platform-bun` through the root catalog.
+- Bump `effect`, `@effect/platform-bun` and `@effect/vitest` together, alone
+  in their own commit, once the nightly canary has run the checks on the new
+  version (`.github/workflows/nightly.yml`). `tests/docs/effect-pins.test.ts`
+  then lists every doc that still names the old one.
 - Use Bun for installs, scripts, tests and builds.
 - Socrata access is SODA3 only: no SODA2 helpers, `/resource/` URLs, fallbacks
   or aliases. Build SoQL with `Soql` fragments; values become SoQL literals.
