@@ -75,8 +75,12 @@ apps can depend on without inheriting anyone's product pipeline.
   file and touches no destination.
 - `--dry-run` swaps in an HttpClient that records and a FileSystem that writes
   nothing. The same command code runs; tokens print as `<redacted>`.
-- The CLI retries transient failures (network, 408, 429, 5xx) twice and honours
-  `Retry-After`. It sends no trace headers to providers.
+- The CLI retries a transient failure (network, timeout, 408, 429, 5xx) twice,
+  so a call sends at most three requests. A `Retry-After` of up to 60 s is
+  honoured; a longer one fails the run at once with the provider's answer. Each
+  attempt gets 30 s to answer and a whole call 2 minutes, and a response body
+  that sends nothing for 30 s fails the run. The settings are
+  `apps/cli/src/Policy.ts`. It sends no trace headers to providers.
 - The CLI is the only reader of `SOCRATA_APP_TOKEN`.
 
 ## Packages and release

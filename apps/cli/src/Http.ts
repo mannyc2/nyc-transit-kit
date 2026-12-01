@@ -1,33 +1,132 @@
 /**
- * The HttpClient every command runs with: the caller's client with the CLI's
- * retry policy, or, with `--dry-run`, one that records requests and sends none.
+ * The HttpClient every command runs with: the caller's client under the CLI's
+ * `Policy`, or, with `--dry-run`, one that records requests and sends none.
  */
 import * as Context from "effect/Context"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Headers from "effect/http/Headers"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientError from "effect/http/HttpClientError"
 import type * as HttpClientRequest from "effect/http/HttpClientRequest"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
+import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as Policy from "./Policy"
 
 // Socrata and the MTA collect no traces, so requests go without b3 and traceparent headers.
 const untraced = Layer.succeed(HttpClient.TracerPropagationEnabled, false)
 
+// retryTransient retries transient answers and transient errors in two nested loops, each with
+// its own count. As errors, transient answers share one loop and one count with the rest.
+const failTransientResponses = HttpClient.transformResponse(
+  Effect.flatMap((response: HttpClientResponse.HttpClientResponse) =>
+    HttpClientResponse.filterStatus(response, () => !HttpClient.isTransientResponse(response))
+  )
+)
+
+// The client underneath fails on no status, so a StatusCodeError here is a transient answer the
+// retries gave up on. It goes back to the library, which reads the provider's body as before.
+const restoreTransientResponses = HttpClient.transformResponse(
+  (effect: Effect.Effect<HttpClientResponse.HttpClientResponse, HttpClientError.HttpClientError>) =>
+    effect.pipe(
+      Effect.catchReason("HttpClientError", "StatusCodeError", (reason) =>
+        Effect.succeed(reason.response)
+      )
+    )
+)
+
+const retryAfter = (error: HttpClientError.HttpClientError, now: number) => {
+  const header = error.response?.headers["retry-after"]
+  const parsed = header === undefined ? undefined : Headers.parseRetryAfter(header)
+  return parsed !== undefined && Result.isSuccess(parsed)
+    ? Headers.retryAfterDelay(parsed.success, now)
+    : undefined
+}
+
+// retryTransient waits at least as long as Retry-After asks. A Retry-After past the ceiling ends
+// the retries instead, so the run fails at once with the provider's answer.
+const backoff = (ceiling: Duration.Duration) =>
+  Schedule.exponential("250 millis").pipe(
+    Schedule.jittered,
+    Schedule.setInputType<HttpClientError.HttpClientError>(),
+    Schedule.while(({ input, now }) => {
+      const delay = retryAfter(input, now)
+      return delay === undefined || Duration.isLessThanOrEqualTo(delay, ceiling)
+    })
+  )
+
+// HttpClient.timeout stops at the response headers, and the libraries read bodies themselves.
+// So each body is rebuilt around a stream that fails, never just ends, after `idle` of silence.
+const withIdleBody = (idle: Duration.Duration) =>
+  HttpClient.transformResponse(
+    Effect.flatMap((response: HttpClientResponse.HttpClientResponse) => {
+      const web = Option.getOrUndefined(HttpClientResponse.toWeb(response))
+      if (web === undefined || web.body === null) {
+        return Effect.succeed(response)
+      }
+      const body = response.stream.pipe(
+        Stream.timeoutOrElse({
+          duration: idle,
+          orElse: () =>
+            Stream.fail(
+              new HttpClientError.HttpClientError({
+                reason: new HttpClientError.TransportError({
+                  request: response.request,
+                  description: `the response body sent nothing for ${Duration.format(idle)}`
+                })
+              })
+            )
+        })
+      )
+      return Effect.map(Stream.toReadableStreamEffect(body), (stream) =>
+        HttpClientResponse.fromWeb(
+          response.request,
+          new Response(stream, {
+            status: web.status,
+            statusText: web.statusText,
+            headers: web.headers
+          })
+        )
+      )
+    })
+  )
+
 /**
- * The provided HttpClient, retried twice on transient failures (network, 408,
- * 429, 5xx) with exponential backoff that waits at least as long as
- * `Retry-After` asks. The libraries never retry on their own.
+ * The provided HttpClient under the CLI's `Policy`. Each attempt gets 30 s to
+ * answer. Transient failures (network, 408, 429, 5xx) are retried twice, so at
+ * most three requests go out, after a jittered exponential backoff from 250 ms
+ * that waits as long as a `Retry-After` of up to 60 s asks. All of it fits in
+ * 2 minutes, and a body that sends nothing for 30 s fails. The libraries never
+ * retry or time out on their own.
  */
 export const live = Layer.effect(
   HttpClient.HttpClient,
-  Effect.map(
-    HttpClient.HttpClient,
-    HttpClient.retryTransient({ schedule: Schedule.exponential("250 millis"), times: 2 })
-  )
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient
+    const attempt = yield* Policy.AttemptTimeout
+    const retries = yield* Policy.Retries
+    const ceiling = yield* Policy.RetryAfterCeiling
+    const budget = yield* Policy.Budget
+    const idle = yield* Policy.BodyIdleTimeout
+    return client.pipe(
+      HttpClient.timeout(attempt),
+      failTransientResponses,
+      HttpClient.retryTransient({
+        retryOn: "errors-only",
+        schedule: backoff(ceiling),
+        times: retries
+      }),
+      restoreTransientResponses,
+      HttpClient.timeout(budget),
+      withIdleBody(idle)
+    )
+  })
 ).pipe(Layer.merge(untraced))
 
 export interface RecordedRequest {

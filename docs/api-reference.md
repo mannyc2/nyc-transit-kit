@@ -419,16 +419,20 @@ entity. `range-probe` asks for bytes `0..N` of an export: `receivedBytes` above
 An envelope is either `{ ok: true, data, meta }` or
 `{ ok: false, error: { code, message }, meta }`, where `meta` holds `apiFamily`,
 `generatedAt` and `schemaVersion`. The process exits 0 on success and 1 on
-failure, a command that dies included. Logs go to stderr. Transient failures
-(network, 408, 429, 5xx) are retried twice with exponential backoff from
-250 ms, waiting at least as long as `Retry-After` asks.
+failure, a command that dies included. Logs go to stderr. A transient failure
+(network, timeout, 408, 429, 5xx) is retried twice, after a jittered
+exponential backoff from 250 ms, so a call sends at most three requests. A
+`Retry-After` of up to 60 s is honoured; a longer one fails the run at once
+with the provider's answer. Each attempt gets 30 s to answer and a whole call
+2 minutes. A response body that sends nothing for 30 s fails the run with
+`network-error`.
 
 | Error code | Cause |
 | --- | --- |
 | `socrata-error` | Socrata refused the request; the message is Socrata's. |
 | `dataset-not-found` | The catalog has no such public dataset on that domain. |
 | `http-status` | A non-Socrata provider answered with a non-2xx status. |
-| `network-error` | The request did not complete. |
+| `network-error` | The request did not complete, or took too long: no answer in time, or a body that stopped sending. |
 | `invalid-url`, `request-encode-error`, `response-decode-error`, `empty-response` | The other `HttpClientError` reasons. |
 | `unexpected-response` | The response did not match its schema. |
 | `not-gtfs-realtime` | The bytes are not a GTFS-realtime FeedMessage. |

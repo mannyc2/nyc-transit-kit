@@ -11,7 +11,7 @@ import * as Context from "effect/Context"
 import type * as CliError from "effect/cli/CliError"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
-import type * as HttpClientError from "effect/http/HttpClientError"
+import * as HttpClientError from "effect/http/HttpClientError"
 import * as Layer from "effect/Layer"
 import type * as PlatformError from "effect/PlatformError"
 import * as Runtime from "effect/Runtime"
@@ -115,8 +115,12 @@ const environmentFallbacks: Readonly<Record<string, string>> = { "app-token": "S
 /** Stable error codes for the JSON contract. A new error type does not compile until it has one. */
 export const errorDetail = (error: CommandError): ErrorDetail => {
   switch (error._tag) {
-    case "HttpClientError":
-      return { code: httpCodes[error.reason._tag], message: error.message }
+    case "HttpClientError": {
+      // A body that stops sending fails the read, which wraps the timeout in a DecodeError.
+      const cause = error.reason._tag === "DecodeError" ? error.reason.cause : undefined
+      const failed = HttpClientError.isHttpClientError(cause) ? cause : error
+      return { code: httpCodes[failed.reason._tag], message: failed.message }
+    }
     case "SocrataError":
       return { code: "socrata-error", message: error.message }
     // The CLI sends SoQL as text, which cannot fail to compile; a fragment built from flags would be a bad flag.

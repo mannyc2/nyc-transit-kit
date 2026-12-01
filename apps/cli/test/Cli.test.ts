@@ -11,12 +11,14 @@ import * as TestSoda3 from "@nyc-transit-kit/soda3/testing/TestSoda3"
 import * as Cause from "effect/Cause"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
+import * as Random from "effect/Random"
 import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
 import * as Sink from "effect/Sink"
@@ -27,6 +29,7 @@ import * as BuildInfo from "../src/BuildInfo"
 import * as Cli from "../src/Cli"
 import { Envelope, schemaVersion } from "../src/Envelope"
 import * as Output from "../src/Output"
+import * as Policy from "../src/Policy"
 
 interface Ran {
   readonly exit: Exit.Exit<unknown, unknown>
@@ -69,11 +72,18 @@ const ntk = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> 
     )
   )
 
+// Jitter scales each backoff by 0.8 to 1.2. Pinned at the middle, every delay is exact.
+const exactJitter = Layer.succeed(Random.Random, {
+  nextDoubleUnsafe: () => 0.5,
+  nextIntUnsafe: () => 0
+})
+
 /** The network a test allows. By default there is none: any request is a defect. */
 const world = (network = TestHttpClient.layer()) =>
-  Layer.mergeAll(network, BunServices.layer, BunCrypto.layerDigest)
+  Layer.mergeAll(network, BunServices.layer, BunCrypto.layerDigest, exactJitter)
 
 const decodeEnvelope = Schema.decodeUnknownEffect(Schema.fromJsonString(Envelope))
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
 /** The run's one envelope. Anything else on stdout fails the test. */
 const envelope = (ran: Ran) => {
@@ -104,6 +114,39 @@ const requestsReach = Effect.fnUntraced(function* (count: number) {
     yield* Effect.yieldNow
   }
   return yield* Effect.die(`the CLI never sent request ${count}`)
+})
+
+/**
+ * One run while the clock moves a second at a time. A body read waits on
+ * promises TestClock cannot see, so one big adjust could pass before the read
+ * starts its timer.
+ */
+const ntkWhileTimePasses = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
+  const run = yield* Effect.forkChild(ntk(args))
+  for (let second = 0; second < 120 && run.pollUnsafe() === undefined; second++) {
+    yield* TestClock.adjust("1 second")
+  }
+  if (run.pollUnsafe() === undefined) {
+    return yield* Effect.die("the CLI was still running after two minutes")
+  }
+  return yield* Fiber.join(run)
+})
+
+const unavailable = (): TestHttpClient.Fault => ({
+  _tag: "Respond",
+  response: new Response(null, { status: 503 })
+})
+
+/** An answer whose body sends `start`, then nothing, and never ends. */
+const stallsAfter = (start: string): TestHttpClient.Fault => ({
+  _tag: "Respond",
+  response: new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(start))
+      }
+    })
+  )
 })
 
 describe("version and help", () => {
@@ -595,6 +638,79 @@ describe("retries", () => {
     }).pipe(Effect.provide(world(TestHttpClient.layer(() => new Response(null, { status: 503 })))))
   )
 
+  it.effect("a mix of transient failures sends three requests, and Socrata reads the last", () =>
+    Effect.gen(function* () {
+      const disconnect: TestHttpClient.Fault = { _tag: "Disconnect" }
+      yield* TestHttpClient.failNext(
+        unavailable(),
+        disconnect,
+        unavailable(),
+        disconnect,
+        unavailable(),
+        disconnect
+      )
+      const run = yield* Effect.forkChild(
+        ntk(["--json", "socrata", "query", ...speeds, ...select, ...token])
+      )
+      yield* requestsReach(1)
+      yield* TestClock.adjust("10 seconds")
+      expect(yield* envelope(yield* Fiber.join(run))).toMatchObject({
+        ok: false,
+        error: { code: "socrata-error", message: "Socrata answered HTTP 503" }
+      })
+      expect(yield* TestHttpClient.requests).toHaveLength(3)
+    }).pipe(Effect.provide(world()))
+  )
+
+  it.effect("a Retry-After over a minute ends the retries at once", () =>
+    Effect.gen(function* () {
+      yield* TestHttpClient.failNext({
+        _tag: "Respond",
+        response: new Response(null, { status: 429, headers: { "retry-after": "61" } })
+      })
+      // The clock never moves: the run fails without waiting.
+      const ran = yield* ntk(["--json", "mta", "gtfs-rt", "probe", ...sir])
+      expect(yield* envelope(ran)).toMatchObject({
+        ok: false,
+        error: { code: "http-status", message: expect.stringContaining("429") }
+      })
+      expect(yield* TestHttpClient.requests).toHaveLength(1)
+    }).pipe(Effect.provide(world(sirFeed)))
+  )
+
+  it.effect("an attempt that gets no answer in 30 seconds is retried", () =>
+    Effect.gen(function* () {
+      yield* TestHttpClient.failNext({ _tag: "Stall" })
+      const run = yield* Effect.forkChild(ntk(["--json", "mta", "gtfs-rt", "probe", ...sir]))
+      yield* requestsReach(1)
+      yield* TestClock.adjust("29999 millis")
+      expect(yield* TestHttpClient.requests).toHaveLength(1)
+      // The attempt times out at 30 s and the retry follows the 250 ms backoff.
+      yield* TestClock.adjust("251 millis")
+      yield* requestsReach(2)
+      expect(yield* envelope(yield* Fiber.join(run))).toMatchObject({ ok: true })
+    }).pipe(Effect.provide(world(sirFeed)))
+  )
+
+  it.effect("all attempts share one budget", () =>
+    Effect.gen(function* () {
+      yield* TestHttpClient.failNext({ _tag: "Stall" }, { _tag: "Stall" })
+      const run = yield* Effect.forkChild(
+        ntk(["--json", "mta", "gtfs-rt", "probe", ...sir]).pipe(
+          Effect.provideService(Policy.Budget, Duration.seconds(45))
+        )
+      )
+      yield* requestsReach(1)
+      // Without the budget, the third attempt would answer at 60.75 s.
+      yield* TestClock.adjust("2 minutes")
+      expect(yield* envelope(yield* Fiber.join(run))).toMatchObject({
+        ok: false,
+        error: { code: "network-error", message: expect.stringContaining("45s") }
+      })
+      expect(yield* TestHttpClient.requests).toHaveLength(2)
+    }).pipe(Effect.provide(world(sirFeed)))
+  )
+
   it.effect("a missing feed is not retried", () =>
     Effect.gen(function* () {
       const ran = yield* ntk(["--json", "mta", "gtfs-rt", "probe", ...sir])
@@ -607,6 +723,53 @@ describe("retries", () => {
         )
       )
     )
+  )
+})
+
+describe("stalled bodies", () => {
+  const silence = "the response body sent nothing for 30s"
+
+  it.effect("a query whose body stops sending fails after 30 seconds", () =>
+    Effect.gen(function* () {
+      const rows = yield* encodeJson(NycOpenDataSamples.trafficSpeedRows)
+      yield* TestHttpClient.failNext(stallsAfter(rows.slice(0, rows.length / 2)))
+      const ran = yield* ntkWhileTimePasses([
+        "--json",
+        "socrata",
+        "query",
+        ...speeds,
+        ...select,
+        ...token
+      ])
+      expect(yield* envelope(ran)).toMatchObject({
+        ok: false,
+        error: { code: "network-error", message: expect.stringContaining(silence) }
+      })
+    }).pipe(Effect.provide(world()))
+  )
+
+  it.effect("an export whose body stops sending fails and publishes no file", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = yield* fs.makeTempDirectoryScoped()
+      const csv = NycOpenDataSamples.trafficSpeedCsv
+      yield* TestHttpClient.failNext(stallsAfter(csv.slice(0, csv.length / 2)))
+      const ran = yield* ntkWhileTimePasses([
+        "--json",
+        "socrata",
+        "export",
+        ...speeds,
+        "--output",
+        path.join(directory, "speeds.csv"),
+        ...token
+      ])
+      expect(yield* envelope(ran)).toMatchObject({
+        ok: false,
+        error: { code: "network-error", message: expect.stringContaining(silence) }
+      })
+      expect(yield* fs.readDirectory(directory)).toEqual([])
+    }).pipe(Effect.provide(world()))
   )
 })
 
