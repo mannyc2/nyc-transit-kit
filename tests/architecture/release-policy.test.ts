@@ -1,3 +1,4 @@
+import { readdir } from "node:fs/promises"
 import { join } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
@@ -126,6 +127,25 @@ describe("release policy", () => {
       offenders.push("GitHub release target must publish after release environment approval")
     }
     expect(offenders).toEqual([])
+  })
+
+  it("pins every workflow action to a commit, with its tag in a comment", async () => {
+    // A tag can be moved to other code after review; a commit cannot. A local action has no ref.
+    const pinned = /^(?:\.\/\S+|[\w.-]+\/[\w./-]+@[0-9a-f]{40} # v?\d+(?:\.\d+)*)$/
+    const directory = join(rootPath, ".github/workflows")
+    const uses: Array<{ readonly workflow: string; readonly action: string }> = []
+    for (const workflow of await readdir(directory)) {
+      const text = await Bun.file(join(directory, workflow)).text()
+      for (const [, action = ""] of text.matchAll(/^\s*(?:-\s+)?uses:\s*(.*?)\s*$/gm)) {
+        uses.push({ workflow, action })
+      }
+    }
+    expect(uses.length).toBeGreaterThan(0)
+    expect(
+      uses
+        .filter(({ action }) => !pinned.test(action))
+        .map(({ workflow, action }) => `${workflow}: uses ${action}`)
+    ).toEqual([])
   })
 
   it("keeps both lockfiles in the format the CI's Bun reads", async () => {
