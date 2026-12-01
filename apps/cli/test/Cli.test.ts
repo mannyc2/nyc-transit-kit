@@ -1,3 +1,4 @@
+import * as BunCrypto from "@effect/platform-bun/BunCrypto"
 import * as BunServices from "@effect/platform-bun/BunServices"
 import { describe, expect, it } from "@effect/vitest"
 import * as HttpTest from "@nyc-transit-kit/fixtures/HttpTest"
@@ -64,7 +65,7 @@ const ntk = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> 
 
 /** The network a test allows. By default there is none: any request is a defect. */
 const world = (network = HttpTest.layer(() => Effect.die("no network in tests"))) =>
-  Layer.mergeAll(network, BunServices.layer)
+  Layer.mergeAll(network, BunServices.layer, BunCrypto.layerDigest)
 
 const decodeEnvelope = Schema.decodeUnknownEffect(Schema.fromJsonString(Envelope))
 

@@ -5,7 +5,7 @@ traffic speeds, traffic volume counts and bus lanes, each with the schema of
 its rows. Any other dataset works by id through `@nyc-transit-kit/soda3`.
 
 ```sh
-bun add effect@^4.0.6 @nyc-transit-kit/soda3 @nyc-transit-kit/nyc-open-data
+bun add effect@~4.1.7 @nyc-transit-kit/soda3 @nyc-transit-kit/nyc-open-data
 ```
 
 ```ts

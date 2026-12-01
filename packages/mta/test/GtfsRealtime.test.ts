@@ -114,7 +114,7 @@ describe("capture", () => {
       Effect.provide(
         Layer.mergeAll(
           HttpTest.layer(() => new Response(Samples.lirrAlertsFeed)),
-          BunCrypto.layer
+          BunCrypto.layerDigest
         )
       )
     )
@@ -128,7 +128,7 @@ describe("capture", () => {
       Effect.provide(
         Layer.mergeAll(
           HttpTest.layer(() => new Response(notAFeed)),
-          BunCrypto.layer
+          BunCrypto.layerDigest
         )
       )
     )

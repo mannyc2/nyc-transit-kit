@@ -23,7 +23,7 @@ The packages publish TypeScript source; use Bun or a toolchain that compiles
 dependencies. `effect` is a peer dependency:
 
 ```sh
-bun add effect@^4.0.6 @nyc-transit-kit/soda3 @nyc-transit-kit/nyc-open-data
+bun add effect@~4.1.7 @nyc-transit-kit/soda3 @nyc-transit-kit/nyc-open-data
 ```
 
 ```ts

@@ -142,7 +142,7 @@ describe("release policy", () => {
     expect(formats).toEqual({ "bun.lock": "1", "tools/release/bun.lock": "1" })
   })
 
-  it("keeps Effect on 4.0.6: libraries take it as a peer, the app pins it, tooling stays at the root", async () => {
+  it("keeps Effect on 4.1.7: libraries take it as a peer, the app pins it, tooling stays at the root", async () => {
     const root = await readManifest(rootPath)
     const catalog = root.workspaces?.catalog ?? {}
     const catalogs = root.workspaces?.catalogs ?? {}

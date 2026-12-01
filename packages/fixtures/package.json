@@ -18,7 +18,7 @@
     "access": "public"
   },
   "peerDependencies": {
-    "effect": "^4.0.6"
+    "effect": "~4.1.7"
   },
   "devDependencies": {
     "effect": "catalog:"

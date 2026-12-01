@@ -192,7 +192,7 @@ is indexed by name, and each entry has a `title` and a `url`.
 | `decode(bytes)` | Fails with `GtfsRealtimeDecodeError` unless the bytes are a FeedMessage. The MTA answers a wrong feed path with HTTP 200 and an XML error, so decoding is the check. |
 | `summarize(message)` | Version, incrementality, header timestamp, and counts of entities, trip updates, vehicles and alerts. |
 | `toJson(message)` | The message as plain JSON: 64-bit integers become numbers, enums become names. |
-| `capture(feed, url)` | The raw bytes and a `CaptureManifest`: feed, URL, byte length, SHA-256 and capture time. Requires `Crypto`. Fails unless the bytes decode. |
+| `capture(feed, url)` | The raw bytes and a `CaptureManifest`: feed, URL, byte length, SHA-256 and capture time. Requires `Digest` (`effect/crypto/Digest`). Fails unless the bytes decode. |
 | `CaptureManifest` | Schema of the manifest. |
 | `GtfsRealtimeDecodeError`, `FeedMessage`, `Feed`, `FeedName` | The error, the message type from `gtfs-realtime-bindings`, and types. |
 
@@ -327,7 +327,7 @@ The app. Its modules let you drive the CLI from code and read what it prints.
 
 | Export | What it does |
 | --- | --- |
-| `run(args)` | One CLI run as an Effect. It needs an `HttpClient` and Bun's platform services; the binary provides `FetchHttpClient.layer` and `BunServices.layer`. |
+| `run(args)` | One CLI run as an Effect. It needs an `HttpClient`, Bun's platform services and a `Digest`; the binary provides `FetchHttpClient.layer`, `BunServices.layer` and `BunCrypto.layerDigest`. |
 | `command` | The `effect/cli` command tree. |
 
 ### `@nyc-transit-kit/cli/Envelope`

@@ -1,10 +1,9 @@
 /**
  * MTA GTFS-realtime feeds: protobuf `FeedMessage`s for trip updates and alerts.
  */
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
-import * as Hex from "effect/encoding/Hex"
 import * as HttpClient from "effect/http/HttpClient"
 import * as Schema from "effect/Schema"
 import * as GtfsRealtimeBindings from "gtfs-realtime-bindings"
@@ -113,13 +112,13 @@ export type CaptureManifest = typeof CaptureManifest.Type
 export const capture = Effect.fn("GtfsRealtime.capture")(function* (feed: string, url: string) {
   const bytes = yield* fetchBytes(url)
   yield* decode(bytes)
-  const crypto = yield* Crypto.Crypto
-  const digest = yield* crypto.digest("SHA-256", bytes)
+  const digest = yield* Digest.Digest
+  const sha256 = yield* digest.digestHex(Digest.sha256, bytes)
   const manifest: CaptureManifest = {
     feed,
     url,
     byteLength: bytes.byteLength,
-    sha256: Hex.encode(digest),
+    sha256,
     capturedAt: yield* DateTime.now
   }
   return { bytes, manifest }

@@ -209,7 +209,7 @@ describe("Effect style", () => {
     },
     {
       pattern: /effect\/unstable\//,
-      rule: "no `effect/unstable/*`: 4.0.6 ships these modules as stable"
+      rule: "no `effect/unstable/*`: since 4.0 these modules live at family paths such as `effect/http`, still tagged `@stability unstable`"
     }
   ]
   const libraryGuards = [

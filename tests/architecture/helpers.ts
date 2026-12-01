@@ -33,9 +33,13 @@ export const allowedInternalDependencies: Readonly<Record<string, ReadonlyArray<
   cli: ["soda3", "mta", "nyc-open-data"]
 }
 
-export const expectedEffectVersion = "4.0.6"
-/** Libraries accept any 4.x from the pinned one up, so an app has one copy of Effect. */
-export const expectedEffectPeerRange = "^4.0.6"
+export const expectedEffectVersion = "4.1.7"
+/**
+ * Libraries accept patch releases from the pinned one up, so an app has one copy of Effect.
+ * `~`, not `^`: the libraries use modules Effect tags `@stability unstable`, such as
+ * `effect/http`, and a minor release may break those, so a consumer stays off the next minor.
+ */
+export const expectedEffectPeerRange = "~4.1.7"
 export const expectedEffectToolingVersions: Readonly<Record<string, string>> = {
   "@effect/language-service": "0.87.5"
 }

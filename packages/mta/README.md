@@ -4,7 +4,7 @@ Effect access to official MTA data: GTFS static zips, GTFS-realtime feeds,
 elevator and escalator outages, Bus Time, and MTA datasets on NYS Open Data.
 
 ```sh
-bun add effect@^4.0.6 @nyc-transit-kit/mta
+bun add effect@~4.1.7 @nyc-transit-kit/mta
 ```
 
 ```ts
@@ -30,7 +30,8 @@ export const program = Effect.gen(function* () {
 - The "current" elevator feed includes upcoming outages; filter on
   `isupcomingoutage`.
 - `GtfsRealtime.capture` saves raw bytes with a SHA-256 manifest and needs a
-  `Crypto` layer, such as `BunCrypto.layer` from `@effect/platform-bun`.
+  `Digest` layer (`effect/crypto/Digest`), such as `BunCrypto.layerDigest` from
+  `@effect/platform-bun` or `Digest.layerWebCrypto`.
 - Modules: `/GtfsStatic`, `/GtfsRealtime`, `/ElevatorEscalator`, `/BusTime`,
   `/MtaOpenData`.
 

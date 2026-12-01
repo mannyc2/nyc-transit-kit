@@ -6,7 +6,7 @@ are written as SoQL literals. It speaks SODA3 alone; the legacy row endpoints
 are not supported.
 
 ```sh
-bun add effect@^4.0.6 @nyc-transit-kit/soda3
+bun add effect@~4.1.7 @nyc-transit-kit/soda3
 ```
 
 ```ts

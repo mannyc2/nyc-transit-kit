@@ -14,10 +14,10 @@ transit data. The standing decisions are in `SPEC.md`; read it first.
 
 ## Rules
 
-- Effect is 4.0.6 stable. The installed `node_modules/effect` is the API
+- Effect is 4.1.7 stable. The installed `node_modules/effect` is the API
   authority: read `node_modules/effect/AGENTS.md` and the declarations before
   using an API. There is no vendored Effect checkout.
-- Libraries peer `effect` at `^4.0.6`. The CLI pins `effect` and
+- Libraries peer `effect` at `~4.1.7`. The CLI pins `effect` and
   `@effect/platform-bun` through the root catalog.
 - Use Bun for installs, scripts, tests and builds.
 - Socrata access is SODA3 only: no SODA2 helpers, `/resource/` URLs, fallbacks

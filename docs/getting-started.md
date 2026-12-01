@@ -10,7 +10,7 @@ TypeScript in dependencies. `effect` is a peer dependency, so your app and the
 kit share one copy:
 
 ```sh
-bun add effect@^4.0.6 @nyc-transit-kit/soda3 @nyc-transit-kit/nyc-open-data @nyc-transit-kit/mta
+bun add effect@~4.1.7 @nyc-transit-kit/soda3 @nyc-transit-kit/nyc-open-data @nyc-transit-kit/mta
 ```
 
 Install only the provider packages you use. Each module is a namespace:
@@ -23,7 +23,7 @@ Install only the provider packages you use. Each module is a namespace:
 | 0.1.0 / 0.1.1 | 4.0.0-beta.83 | exact dependency |
 | 0.1.2 / 0.1.3 / 0.1.4 | 4.0.0-beta.92 | exact dependency |
 | 0.2.0 | 4.0.0-beta.92 | exact dependency |
-| 0.3.0 | ^4.0.6 | peer dependency; the CLI pins 4.0.6 |
+| 0.3.0 | ~4.1.7 | peer dependency; the CLI pins 4.1.7 |
 
 Your compiler checks the kit's source with your settings, so the published
 modules are type-checked under TypeScript 6 with `strict`,
@@ -246,7 +246,7 @@ a command would send, with the token redacted, and sends none of them. The
 
 ## Migrating 0.2.x To 0.3.0
 
-0.3.0 moves to Effect 4.0.6 stable, gives each provider one package, and makes
+0.3.0 moves to Effect 4.1.7 stable, gives each provider one package, and makes
 every module a namespace. The CLI keeps its 0.2 commands and adds
 `ntk mta elevator-escalator`; its JSON `schemaVersion` is now `0.2.0`.
 
@@ -254,7 +254,7 @@ Packages:
 
 | 0.2.x | 0.3.0 |
 | --- | --- |
-| `effect` installed by the kit | add `effect@^4.0.6` to your app; the kit peers it |
+| `effect` installed by the kit | add `effect@~4.1.7` to your app; the kit peers it |
 | `@nyc-transit-kit/compat` | removed; run the Effect program with `Effect.runPromise` where your app starts |
 | `querySoda3Rows`, `queryAllSoda3Rows`, `countSoda3Rows`, `exportSoda3Response` and the other `compat` functions | the same operation from the tables below, run with `Effect.runPromise(program.pipe(Effect.provide(layer)))` |
 | `@nyc-transit-kit/contracts` | removed; each schema lives in the module of the provider that defines it (below) |
@@ -306,7 +306,7 @@ MTA and NYC Open Data:
 | `probeGtfsStatic`, `fetchGtfsStatic`, `fetchGtfsStaticResponse` | `GtfsStatic.probe(url)`, `GtfsStatic.stream(url)` |
 | `probeGtfsRealtime`, `decodeGtfsRealtimeBytes`, `GtfsRealtimeDecoder` | `GtfsRealtime.fetchMessage(url)`, `GtfsRealtime.decode(bytes)`, `GtfsRealtime.summarize(message)` |
 | `decodeGtfsRealtimeBytesSync(bytes)` | `Effect.runSync(GtfsRealtime.decode(bytes))`: decoding needs no services, and a bad feed throws the `GtfsRealtimeDecodeError` |
-| `captureGtfsRealtime` | `GtfsRealtime.capture(name, url)`; needs a `Crypto` layer such as `BunCrypto.layer` |
+| `captureGtfsRealtime` | `GtfsRealtime.capture(name, url)`; needs a `Digest` layer (`effect/crypto/Digest`) such as `BunCrypto.layerDigest` |
 | `fetchMtaJsonDirect`, `decodeMtaElevatorEscalatorCurrent` | `ElevatorEscalator.fetchRows(ElevatorEscalator.feeds[name])`, decoded with the feed's row schema |
 | `queryMtaOpenData`, `mtaOpenDataDatasets`, `mtaOpenDataDomain`, `mtaOpenDataCatalogDescriptor`, `findMtaOpenDataDataset` | `Dataset.query(MtaOpenData.datasets.catalog)`, `MtaOpenData.datasets`, `MtaOpenData.domain` |
 | `nycDotDatasets`, `trafficSpeeds`, `busLanesLocalStreets`, `trafficVolumeCounts`, `findNycDotDataset`, `requireNycDotDataset`, `queryNycDotDataset`, `exportNycDotDataset` | `NycDot.datasets[name]` with `Dataset.query`, `Dataset.stream` and `Dataset.exportBytes` |

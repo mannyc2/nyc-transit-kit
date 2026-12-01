@@ -4,7 +4,7 @@ Versions 0.1.0 through 0.2.0 are published to npm under
 `@nyc-transit-kit/*`. The package release version is separate from the CLI
 envelope version exposed as `schemaVersion`.
 
-0.3.0 is prepared but not published. It moves to Effect 4.0.6 stable with
+0.3.0 is prepared but not published. It moves to Effect 4.1.7 stable with
 `effect` as a peer dependency, moves the CLI to `apps/cli`, and raises
 `schemaVersion` to `0.2.0`. It publishes five packages: `soda3`, `mta`,
 `nyc-open-data`, `fixtures` and `cli`. `@nyc-transit-kit/compat`,
@@ -85,7 +85,7 @@ the no-runtime executable artifact for GitHub Releases.
 `ts-release` is release orchestration, kept out of every publishable package.
 It lives in `tools/release`, a standalone package with its own lockfile, pinned
 to `@mannyc1/ts-release@0.0.7`. That version is built on Effect
-`4.0.0-beta.83` and crashes when its layers are mixed with Effect 4.0.6, so
+`4.0.0-beta.83` and crashes when its layers are mixed with Effect 4.1.7, so
 `tools/release` keeps the runner on `effect@4.0.0-beta.92` and pins
 `@effect/platform-node-shared` to the same beta through `overrides`. The root
 `prepare` script installs it, so `bun install` at the root covers it locally and

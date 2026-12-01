@@ -4,7 +4,7 @@
     "version": "0.3.0",
     "commit": "HEAD",
     "tag": "v0.3.0",
-    "notes": "Effect 4.0.6 stable redesign: apps/ and packages/, provider modules with PascalCase names, SoQL built on effect/sql Statement with values written as SoQL literals, tests on @effect/vitest with TestClock and an HttpClient test layer, CLI JSON schema 0.2.0. NYC DOT moves into @nyc-transit-kit/nyc-open-data and the row schemas of @nyc-transit-kit/contracts move into their provider modules, so neither package is released again. Drops the Promise compat package."
+    "notes": "Effect 4.1.7 stable redesign: apps/ and packages/, provider modules with PascalCase names, SoQL built on effect/sql Statement with values written as SoQL literals, tests on @effect/vitest with TestClock and an HttpClient test layer, CLI JSON schema 0.2.0. NYC DOT moves into @nyc-transit-kit/nyc-open-data and the row schemas of @nyc-transit-kit/contracts move into their provider modules, so neither package is released again. Drops the Promise compat package."
   },
   "artifacts": [
     {

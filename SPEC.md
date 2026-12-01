@@ -40,8 +40,11 @@ apps can depend on without inheriting anyone's product pipeline.
 
 ## Effect
 
-- Effect 4.0.6 stable. Libraries take `effect` as a peer (`^4.0.6`) so an app
-  never loads two copies; the CLI pins it exactly.
+- Effect 4.1.7 stable. Libraries take `effect` as a peer (`~4.1.7`) so an app
+  never loads two copies; the CLI pins it exactly. The range stops before the
+  next minor release because the libraries use modules Effect tags
+  `@stability unstable`, such as `effect/http`, and a minor release may break
+  them.
 - The installed `node_modules/effect` is the API authority: its `AGENTS.md` and
   declarations, not a vendored checkout or memory of the betas.
 - Libraries require `HttpClient` and choose no transport, retry or timeout.
@@ -86,7 +89,7 @@ apps can depend on without inheriting anyone's product pipeline.
   publishing, never on a bare tag push.
 - The release runner lives in `tools/release` with its own lockfile.
   `ts-release` 0.0.7 is built on an Effect beta and crashes when mixed with
-  4.0.6. Moving to `ts-release` 0.4, which peers Effect 4.0, retires it.
+  4.1.7. Moving to `ts-release` 0.4, which peers Effect 4.0, retires it.
 
 ## Testing
 
