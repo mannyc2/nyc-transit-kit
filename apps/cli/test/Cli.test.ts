@@ -267,6 +267,7 @@ describe("errors", () => {
         ok: false,
         error: { code: "socrata-error", message: "Invalid app_token specified" }
       })
+      expect([ran.stdout, ...ran.errors].join("\n")).not.toContain("test-token")
     }).pipe(
       Effect.provide(
         world(
@@ -448,6 +449,7 @@ describe("--dry-run", () => {
             {
               method: "POST",
               url: "https://data.cityofnewyork.us/api/v3/views/i4gi-tjb9/query.json",
+              headers: { "x-app-token": "<redacted>" },
               body: { query: "SELECT * LIMIT 2" }
             }
           ]

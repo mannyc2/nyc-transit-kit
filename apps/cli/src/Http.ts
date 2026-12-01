@@ -10,6 +10,7 @@ import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientError from "effect/http/HttpClientError"
 import type * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
+import * as UrlParams from "effect/http/UrlParams"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
@@ -142,34 +143,44 @@ export class DryRun extends Context.Service<DryRun, Ref.Ref<ReadonlyArray<Record
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 
-const record = (request: HttpClientRequest.HttpClientRequest, url: URL): RecordedRequest => {
-  const headers = Headers.redact(request.headers, "x-app-token")
+// The URL arrives with its query parameters unwrapped. Those the request holds as Redacted, such
+// as Bus Time's key, are redacted along with the names UrlParams.CurrentRedactedNames lists. The
+// headers redact themselves when printed, by the printing fiber's Headers.CurrentRedactedNames.
+const record = (
+  request: HttpClientRequest.HttpClientRequest,
+  url: URL,
+  redactedNames: ReadonlyArray<string | RegExp>
+): RecordedRequest => {
+  const secrets = request.urlParams.params
+    .filter(([, value]) => typeof value !== "string")
+    .map(([name]) => name)
+  const recorded = {
+    method: request.method,
+    url: UrlParams.redactUrl(url.href, [...redactedNames, ...secrets]),
+    headers: request.headers
+  }
   if (request.body._tag !== "Uint8Array") {
-    return { method: request.method, url: url.toString(), headers }
+    return recorded
   }
   const text = new TextDecoder().decode(request.body.body)
-  return {
-    method: request.method,
-    url: url.toString(),
-    headers,
-    body: Option.getOrElse(decodeJson(text), () => text)
-  }
+  return { ...recorded, body: Option.getOrElse(decodeJson(text), () => text) }
 }
 
 /** `--dry-run`: records each request into `DryRun` and fails it, so nothing is sent. */
 export const dryRun = Layer.effect(
   HttpClient.HttpClient,
   Effect.map(DryRun, (recorded) =>
-    HttpClient.make((request, url) =>
-      Ref.update(recorded, (requests) => [...requests, record(request, url)]).pipe(
-        Effect.andThen(
-          Effect.fail(
-            new HttpClientError.HttpClientError({
-              reason: new HttpClientError.TransportError({ request, description: "--dry-run" })
-            })
-          )
-        )
-      )
+    HttpClient.make(
+      Effect.fnUntraced(function* (request, url) {
+        const redactedNames = yield* UrlParams.CurrentRedactedNames
+        yield* Ref.update(recorded, (requests) => [
+          ...requests,
+          record(request, url, redactedNames)
+        ])
+        return yield* new HttpClientError.HttpClientError({
+          reason: new HttpClientError.TransportError({ request, description: "--dry-run" })
+        })
+      })
     )
   )
 ).pipe(Layer.merge(untraced))

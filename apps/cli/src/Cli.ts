@@ -9,6 +9,7 @@ import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as GlobalFlag from "effect/cli/GlobalFlag"
 import * as Effect from "effect/Effect"
+import * as Headers from "effect/http/Headers"
 import * as Layer from "effect/Layer"
 import * as Ref from "effect/Ref"
 import * as References from "effect/References"
@@ -147,6 +148,8 @@ export const run = Effect.fn("Cli.run")(function* (args: ReadonlyArray<string>) 
       )
     ),
     Effect.provide(Layer.mergeAll(output, io)),
-    Effect.provideService(References.LogToStderr, true)
+    Effect.provideService(References.LogToStderr, true),
+    // Printed headers redact the names listed here, and a custom list replaces the defaults.
+    Effect.updateService(Headers.CurrentRedactedNames, (names) => [...names, "x-app-token"])
   )
 })
