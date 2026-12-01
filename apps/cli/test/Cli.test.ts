@@ -194,6 +194,8 @@ describe("version and help", () => {
       ]) {
         expect(help).toContain(word)
       }
+      expect(help).not.toContain("--wizard")
+      expect(help).not.toContain("--completions")
       expect(ran.stdout).toBe("")
     }).pipe(Effect.provide(world()))
   )
@@ -206,6 +208,73 @@ describe("version and help", () => {
         data: { help: expect.stringContaining("ntk mta gtfs-rt probe") },
         meta: { apiFamily: "mta" }
       })
+      expect(ran.logs).toEqual([])
+    }).pipe(Effect.provide(world()))
+  )
+})
+
+describe("built-in flags", () => {
+  it.effect.each([{ flag: ["--wizard"] }, { flag: ["--completions", "bash"] }])(
+    "$flag is not a flag of ntk",
+    ({ flag }) =>
+      Effect.gen(function* () {
+        const ran = yield* ntk(["--json", ...flag])
+        expect(yield* envelope(ran)).toMatchObject({
+          ok: false,
+          error: { code: "unknown-option", message: expect.stringContaining(flag[0] ?? "") }
+        })
+      }).pipe(Effect.provide(world()))
+  )
+
+  it.effect("completions --shell prints a script that installs itself the ntk way", () =>
+    Effect.gen(function* () {
+      const ran = yield* ntk(["completions", "--shell", "bash"])
+      const script = ran.logs.join("\n")
+      expect(script).toContain("ntk completions --shell bash >> ~/.bashrc")
+      expect(script).not.toContain("--completions")
+      for (const word of ["socrata", "nyc-dot", "range-probe", "--app-token"]) {
+        expect(script).toContain(word)
+      }
+      const json = yield* envelope(yield* ntk(["--json", "completions", "--shell", "fish"]))
+      expect(json).toMatchObject({ ok: true, data: expect.stringContaining("complete -c ntk") })
+    }).pipe(Effect.provide(world()))
+  )
+
+  it.effect("--log-level is still accepted", () =>
+    Effect.gen(function* () {
+      const ran = yield* ntk(["--json", "--log-level", "debug", "nyc-dot", "dataset", "list"])
+      expect(yield* envelope(ran)).toMatchObject({ ok: true })
+    }).pipe(Effect.provide(world()))
+  )
+})
+
+describe("--json spellings", () => {
+  const list = ["nyc-dot", "dataset", "list"]
+  // `run` finds JSON mode by looking for a bare `--json` in argv, before effect/cli parses.
+  // The parser also reads `--json=true` and `--json false`, and there the two disagree:
+  // `--json=true` answers in readable text, and `--json false` with an envelope.
+  it.effect.each([
+    { args: ["--json", ...list], answer: "envelope" },
+    { args: [...list, "--json"], answer: "envelope" },
+    { args: ["nyc-dot", "--json", "dataset", "list"], answer: "envelope" },
+    { args: ["--json", "false", ...list], answer: "envelope" },
+    { args: ["--json=true", ...list], answer: "text" },
+    { args: ["--no-json", ...list], answer: "text" },
+    { args: ["--json", "--no-json", ...list], answer: "invalid-option" }
+  ])("$args answers with $answer", ({ args, answer }) =>
+    Effect.gen(function* () {
+      const ran = yield* ntk(args)
+      if (answer === "text") {
+        expect(ran.stdout).toBe("")
+        expect(ran.logs.join("\n")).toContain('\n  "datasets": [')
+        return
+      }
+      const result = yield* envelope(ran)
+      expect(result).toMatchObject(
+        answer === "envelope"
+          ? { ok: true, data: { datasets: expect.any(Array) } }
+          : { ok: false, error: { code: answer } }
+      )
       expect(ran.logs).toEqual([])
     }).pipe(Effect.provide(world()))
   )
@@ -235,8 +304,18 @@ describe("errors", () => {
       args: ["nyc-dot", "dataset", "query", "--name", "unknown", ...select, ...token],
       code: "invalid-option",
       apiFamily: "nyc-dot"
+    },
+    {
+      args: ["nyc-open-data", "catalog", "search", "--query", "speeds", "--limit", "0"],
+      code: "invalid-option",
+      apiFamily: "nyc-open-data"
+    },
+    {
+      args: ["socrata", "range-probe", ...speeds, "--range-end=-1", ...token],
+      code: "invalid-option",
+      apiFamily: "socrata"
     }
-  ])("$args fails with $code", ({ args, code, apiFamily }) =>
+  ])("$args fails with $code, before any request", ({ args, code, apiFamily }) =>
     Effect.gen(function* () {
       const ran = yield* ntk(["--json", ...args])
       expect(yield* envelope(ran)).toMatchObject({

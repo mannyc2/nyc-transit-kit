@@ -54,6 +54,10 @@ export const appTokenFlag = Flag.Redacted("app-token").pipe(
 export const searchQueryFlag = Flag.String("query").pipe(Flag.withDescription("Search text."))
 
 export const searchLimitFlag = Flag.Int("limit").pipe(
+  Flag.filter(
+    (limit) => limit > 0,
+    () => "a positive number"
+  ),
   Flag.withDescription("Most results to return."),
   Flag.optional
 )
@@ -134,10 +138,11 @@ export const datasetCommands = (options: {
       Command.withShortDescription(`Show a ${label} dataset's metadata and columns.`)
     ),
     Command.make("query", { ref: select, select: selectFlag, appToken: appTokenFlag }, (config) =>
-      queryRows(apiFamily, config.ref, config.select).pipe(
-        Effect.provide(Soda3Client.layer({ appToken: config.appToken }))
-      )
-    ).pipe(Command.withShortDescription(`Run a SoQL query against a ${label} dataset.`)),
+      queryRows(apiFamily, config.ref, config.select)
+    ).pipe(
+      Command.provide((config) => Soda3Client.layer({ appToken: config.appToken })),
+      Command.withShortDescription(`Run a SoQL query against a ${label} dataset.`)
+    ),
     Command.make(
       "export",
       {
@@ -146,10 +151,10 @@ export const datasetCommands = (options: {
         output: outputFlag("File to write the export to."),
         appToken: appTokenFlag
       },
-      (config) =>
-        exportRows(apiFamily, config.ref, config.output).pipe(
-          Effect.provide(Soda3Client.layer({ appToken: config.appToken }))
-        )
-    ).pipe(Command.withShortDescription(`Export a ${label} dataset to a file.`))
+      (config) => exportRows(apiFamily, config.ref, config.output)
+    ).pipe(
+      Command.provide((config) => Soda3Client.layer({ appToken: config.appToken })),
+      Command.withShortDescription(`Export a ${label} dataset to a file.`)
+    )
   ]
 }

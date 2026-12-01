@@ -2,10 +2,11 @@
  * The `ntk` command tree and one run of it.
  */
 import * as Cause from "effect/Cause"
-import * as Console from "effect/Console"
+import * as CliConfig from "effect/cli/CliConfig"
 import * as CliError from "effect/cli/CliError"
 import * as CliOutput from "effect/cli/CliOutput"
 import * as Command from "effect/cli/Command"
+import * as Completions from "effect/cli/Completions"
 import * as Flag from "effect/cli/Flag"
 import * as GlobalFlag from "effect/cli/GlobalFlag"
 import * as Effect from "effect/Effect"
@@ -38,6 +39,28 @@ const dryRunFlag = GlobalFlag.Setting("dry-run")({
   )
 })
 
+// The defaults also hold --wizard and --completions, which ntk never documented.
+const builtIns = [GlobalFlag.Help, GlobalFlag.Version, GlobalFlag.LogLevel]
+
+const completionsCommand = Command.make(
+  "completions",
+  {
+    shell: Flag.Literals("shell", ["bash", "zsh", "fish"]).pipe(
+      Flag.withDescription("Shell to print the completion script for.")
+    )
+  },
+  // Typed, because the script is generated from the tree this command belongs to. Its
+  // install comment names effect/cli's --completions flag, which ntk does not have.
+  ({ shell }): Effect.Effect<void, never, Output.Output> =>
+    Output.success(
+      "cli",
+      Completions.generate("ntk", shell, Completions.fromCommand(command)).replaceAll(
+        `ntk --completions ${shell}`,
+        `ntk completions --shell ${shell}`
+      )
+    )
+).pipe(Command.withShortDescription("Print a shell completion script."))
+
 export const command = Command.make("ntk").pipe(
   Command.withDescription(
     "Official NYC and MTA transit data: Socrata SODA3, MTA GTFS feeds and NYC DOT datasets."
@@ -48,7 +71,8 @@ export const command = Command.make("ntk").pipe(
     catalogCommand,
     mtaCommand,
     nycOpenDataCommand,
-    nycDotCommand
+    nycDotCommand,
+    completionsCommand
   ])
 )
 
@@ -65,44 +89,54 @@ const familyOf = (args: ReadonlyArray<string>): ApiFamily => {
   return name === undefined ? "cli" : families[name]
 }
 
-// effect/cli prints help through Console. In JSON mode it is kept out of stdout:
-// `--help` answers with it inside the envelope, and anything else printed is dropped.
-const collectingConsole = (printed: Array<string>): Console.Console => ({
-  ...console,
-  log: (...parts: ReadonlyArray<unknown>) => {
-    printed.push(parts.join(" "))
-  },
-  error: () => {}
-})
+const helpText = CliOutput.defaultFormatter({ colors: false })
+
+// effect/cli answers --help, --version and a missing subcommand through the presenter.
+// Readable mode prints what effect/cli prints, except the version, which stays `ntk 0.3.0`
+// rather than `ntk v0.3.0`.
+const presenter = (json: boolean) =>
+  Layer.effect(
+    CliOutput.Presenter,
+    Effect.map(Output.Output, (output) => ({
+      present: (event: CliOutput.Presenter.Event) => {
+        if (event._tag === "Version") {
+          return output.success(
+            "cli",
+            json
+              ? {
+                  binary: "ntk",
+                  version: event.version,
+                  schemaVersion,
+                  commit: BuildInfo.commit,
+                  buildTarget: BuildInfo.buildTarget
+                }
+              : `ntk ${event.version}`
+          )
+        }
+        if (!json) return CliOutput.defaultPresenter.present(event)
+        // Help shown for a missing subcommand comes with a ShowHelp failure, which `run`
+        // answers with an error envelope.
+        return event._tag === "Help" && event.reason === "Requested"
+          ? output.success(familyOf(event.commandPath), {
+              help: helpText.formatHelpDoc(event.helpDoc)
+            })
+          : Effect.void
+      }
+    }))
+  )
 
 /**
  * One CLI run against the `HttpClient` and platform services in context.
- * `--json`, `--dry-run` and `--version` are read from argv first because they
- * decide how everything after them is reported, parse errors included. A
- * command answers with one result even when it dies, and logs go to stderr, so
- * stdout holds nothing but that result.
+ * `--json` and `--dry-run` are read from argv first because they decide how
+ * everything after them is reported, parse errors included. A command answers
+ * with one result even when it dies, and logs go to stderr, so stdout holds
+ * nothing but that result.
  */
 export const run = Effect.fn("Cli.run")(function* (args: ReadonlyArray<string>) {
   const json = args.includes("--json")
   const dryRun = args.includes("--dry-run")
-  const help = args.includes("--help") || args.includes("-h")
   const apiFamily = familyOf(args)
   const output = json ? Output.layerJson : Output.layerHuman
-
-  if (args.includes("--version") || args.includes("-v")) {
-    return yield* Output.success(
-      "cli",
-      json
-        ? {
-            binary: "ntk",
-            version: BuildInfo.version,
-            schemaVersion,
-            commit: BuildInfo.commit,
-            buildTarget: BuildInfo.buildTarget
-          }
-        : `ntk ${BuildInfo.version}`
-    ).pipe(Effect.provide(output))
-  }
 
   const recorded = yield* Ref.make<ReadonlyArray<Http.RecordedRequest>>([])
   const io = dryRun
@@ -111,19 +145,9 @@ export const run = Effect.fn("Cli.run")(function* (args: ReadonlyArray<string>) 
         Files.dryRun
       )
     : Http.live
-  const parse = Command.runWith(command, { version: BuildInfo.version, renderErrors: !json })(args)
-  const printed: Array<string> = []
-  const parsed = json
-    ? parse.pipe(
-        Effect.provideService(Console.Console, collectingConsole(printed)),
-        Effect.provide(CliOutput.layer(CliOutput.defaultFormatter({ colors: false }))),
-        Effect.andThen(
-          help
-            ? Effect.suspend(() => Output.success(apiFamily, { help: printed.join("\n") }))
-            : Effect.void
-        )
-      )
-    : parse
+  const parsed = Command.runWith(command, { version: BuildInfo.version, renderErrors: !json })(
+    args
+  ).pipe(Effect.provide(Layer.merge(CliConfig.layer({ builtIns }), presenter(json))))
 
   return yield* parsed.pipe(
     Effect.catch((error) =>

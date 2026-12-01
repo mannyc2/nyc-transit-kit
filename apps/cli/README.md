@@ -15,6 +15,9 @@ bunx ntk mta elevator-escalator --feed elevator-escalator-current --json
   `--help` included. Readable output is not a contract.
 - `--dry-run` prints the requests a command would send, with the token
   redacted. It sends nothing and writes nothing.
+- `--log-level <all|trace|debug|info|warn|error|fatal|none>` sets the lowest
+  level of log line written. Logs go to stderr, so stdout holds only the result.
+- `ntk completions --shell <bash|zsh|fish>` prints a shell completion script.
 - `SOCRATA_APP_TOKEN` is the default for `--app-token`. SODA3 query and export
   refuse requests without one.
 - Downloads are written beside their destination and renamed, so a failed run

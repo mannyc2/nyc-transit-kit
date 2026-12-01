@@ -22,11 +22,11 @@ import {
 const queryCommand = Command.make(
   "query",
   { domain: domainFlag, datasetId: datasetIdFlag, select: selectFlag, appToken: appTokenFlag },
-  ({ domain, datasetId, select, appToken }) =>
-    queryRows("socrata", { domain, datasetId }, select).pipe(
-      Effect.provide(Soda3Client.layer({ appToken }))
-    )
-).pipe(Command.withShortDescription("Run a SODA3 query."))
+  ({ domain, datasetId, select }) => queryRows("socrata", { domain, datasetId }, select)
+).pipe(
+  Command.provide(({ appToken }) => Soda3Client.layer({ appToken })),
+  Command.withShortDescription("Run a SODA3 query.")
+)
 
 const exportCommand = Command.make(
   "export",
@@ -37,11 +37,11 @@ const exportCommand = Command.make(
     output: outputFlag("File to write the export to."),
     appToken: appTokenFlag
   },
-  ({ domain, datasetId, output, appToken }) =>
-    exportRows("socrata", { domain, datasetId }, output).pipe(
-      Effect.provide(Soda3Client.layer({ appToken }))
-    )
-).pipe(Command.withShortDescription("Export a SODA3 dataset to a file."))
+  ({ domain, datasetId, output }) => exportRows("socrata", { domain, datasetId }, output)
+).pipe(
+  Command.provide(({ appToken }) => Soda3Client.layer({ appToken })),
+  Command.withShortDescription("Export a SODA3 dataset to a file.")
+)
 
 const rangeProbeCommand = Command.make(
   "range-probe",
@@ -50,11 +50,16 @@ const rangeProbeCommand = Command.make(
     datasetId: datasetIdFlag,
     format: formatFlag,
     rangeEnd: Flag.Int("range-end").pipe(
+      // Range: bytes=0-N names byte offsets, which start at 0.
+      Flag.filter(
+        (end) => end >= 0,
+        () => "a byte offset, 0 or more"
+      ),
       Flag.withDescription("Last byte of the probe range, as in Range: bytes=0-N.")
     ),
     appToken: appTokenFlag
   },
-  ({ domain, datasetId, rangeEnd, appToken }) =>
+  ({ domain, datasetId, rangeEnd }) =>
     Effect.gen(function* () {
       const soda = yield* Soda3Client.Soda3Client
       const requestedBytes = rangeEnd + 1
@@ -75,8 +80,9 @@ const rangeProbeCommand = Command.make(
         requestedBytes,
         receivedBytes
       })
-    }).pipe(Effect.provide(Soda3Client.layer({ appToken })))
+    })
 ).pipe(
+  Command.provide(({ appToken }) => Soda3Client.layer({ appToken })),
   Command.withShortDescription("Check whether a SODA3 export honors HTTP Range."),
   Command.withDescription(
     "Requests bytes 0..N of an export. receivedBytes above requestedBytes means the server ignored the range."

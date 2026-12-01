@@ -397,6 +397,8 @@ ntk mta open-data dataset list | info | query | export   --dataset <id>
 ntk mta gtfs-static list | probe | fetch       --feed <name> [--url <mirror>] [--output <file>]
 ntk mta gtfs-rt list | probe | decode | capture --feed <name> [--url <mirror>] [--output <file> --manifest-output <file>]
 ntk mta elevator-escalator --feed <name>
+
+ntk completions --shell <bash|zsh|fish>
 ```
 
 `query`, `export` and `range-probe` take `--app-token`, which defaults to
@@ -406,9 +408,12 @@ default limit, so a query without `LIMIT` returns every matching row. Exports
 are CSV. Every `export` and `range-probe` still takes 0.2's `--format`, but only
 as `csv`, the default: on 2026-11-01 SODA3 refused `json` and `geojson` with a
 406, so the CLI refuses them as `invalid-option` before sending anything.
-`info` reads the catalog and needs no token. `gtfs-rt probe` counts what a feed holds; `decode` prints every
+`--limit` must be positive and `--range-end` 0 or more; any other value is
+`invalid-option`, refused before a request. `info` reads the catalog and needs
+no token. `gtfs-rt probe` counts what a feed holds; `decode` prints every
 entity. `range-probe` asks for bytes `0..N` of an export: `receivedBytes` above
-`requestedBytes` means the server ignored the range.
+`requestedBytes` means the server ignored the range. `completions` prints a
+shell completion script; with `--json`, the script is the envelope's `data`.
 
 | Global flag | Effect |
 | --- | --- |
@@ -416,6 +421,7 @@ entity. `range-probe` asks for bytes `0..N` of an export: `receivedBytes` above
 | `--dry-run` | Print the requests the command would send, token redacted, and send none. Nothing is written. |
 | `--help`, `-h` | Help. With `--json`, the help text arrives inside the envelope. |
 | `--version`, `-v` | Version. With `--json`: version, schema version, commit and build target. |
+| `--log-level <level>` | Lowest level of log line written to stderr: `all`, `trace`, `debug`, `info`, `warn`, `error`, `fatal` or `none`. |
 
 An envelope is either `{ ok: true, data, meta }` or
 `{ ok: false, error: { code, message, issues? }, meta }`, where `meta` holds
