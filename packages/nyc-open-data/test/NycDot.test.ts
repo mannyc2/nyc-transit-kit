@@ -26,7 +26,22 @@ describe("row schemas", () => {
       const volumes = yield* Schema.decodeUnknownEffect(Schema.Array(NycDot.TrafficVolumeRow))(
         Samples.trafficVolumeRows
       )
-      expect(typeof volumes[0]?.segmentid).toBe("number")
+      // Ids stay text, so leading zeros survive; counts are numbers.
+      expect(lanes[0]?.segmentid).toBe("0111705")
+      expect(volumes[0]?.segmentid).toBe("29025")
+      expect(volumes[0]?._12_00_1_00_am).toBe(82)
+    })
+  )
+
+  it.effect("refuse a blank or padded count instead of reading it as a number", () =>
+    Effect.gen(function* () {
+      const [row] = Samples.trafficVolumeRows
+      for (const count of ["", " 82"]) {
+        const error = yield* Effect.flip(
+          Schema.decodeUnknownEffect(NycDot.TrafficVolumeRow)({ ...row, _12_00_1_00_am: count })
+        )
+        expect(error._tag).toBe("SchemaError")
+      }
     })
   )
 

@@ -158,12 +158,14 @@ What every Socrata API shares.
 
 | Export | What it does |
 | --- | --- |
-| `SocrataDomain`, `SocrataDatasetId`, `IsoDate` | Branded, checked strings. Use `.make` for literals and decode user input. |
+| `SocrataDomain`, `SocrataDatasetId`, `IsoDate` | Branded, checked strings. Use `.make` for literals and decode user input. `SocrataDomain` refuses IP addresses. |
 | `DatasetRef` | `{ domain, datasetId }`. |
 | `datasetUrl(ref)` | `https://{domain}/d/{datasetId}`, the dataset's page. |
 | `SocrataError` | `status`, `code` when Socrata sent one, and `message`: Socrata's sentence, or "Socrata answered HTTP {status}". |
 | `filterStatusOk(response)` | Passes 2xx responses and fails the rest with a `SocrataError` that keeps Socrata's sentence. |
 | `FloatingTimestamp`, `MultiLineString`, `SocrataErrorBody` | Schemas. |
+| `NumberText` | Numeric text, such as `"58.4"`, as a number. Blank and padded cells fail, where `Schema.FiniteFromString` reads them as numbers. |
+| `floatingIn(zone)` | A floating timestamp as a zoned `DateTime`, read as wall time in `zone`. In the hour repeated when clocks go back, the earlier instant wins. |
 
 ### `@nyc-transit-kit/soda3`
 
@@ -251,10 +253,13 @@ NYC Open Data, `data.cityofnewyork.us`, NYC DOT included.
 | `TrafficSpeedRow`, `BusLaneRow`, `TrafficVolumeRow` | Row schemas. |
 | `DatasetName` | Type. |
 
-Socrata sends numbers as text and leaves null cells out of a row. The row
-schemas follow the columns as each portal declares them, and a column is
-required only when every row of a 500-row sample had it. The system columns
-SODA3 adds to each row are not part of the schemas, so decoding drops them.
+Socrata sends numbers as text and leaves null cells out of a row. Numeric
+columns decode with `NumberText`, so a blank cell fails, and ids such as
+`segmentid` stay text. Timestamps stay `FloatingTimestamp` text; `floatingIn`
+reads them as instants. The row schemas follow the columns as each portal
+declares them, and a column is required only when every row of a 500-row
+sample had it. The system columns SODA3 adds to each row are not part of the
+schemas, so decoding drops them.
 
 ```ts
 import * as NycDot from "@nyc-transit-kit/nyc-open-data/NycDot"

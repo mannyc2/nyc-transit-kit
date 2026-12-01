@@ -244,6 +244,17 @@ describe("countRows", () => {
     }).pipe(Effect.provide(soda3({}, () => Response.json(NycOpenData.trafficSpeedQueensCount))))
   )
 
+  it.effect("a blank count fails instead of reading as 0", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(Soda3Client.countRows(ref))
+      expect(error._tag).toBe("SchemaError")
+    }).pipe(
+      Effect.provide(
+        soda3({}, () => Response.json([{ ...NycOpenData.trafficSpeedCount[0], count: "" }]))
+      )
+    )
+  )
+
   it.effect("counts every row without a fragment", () =>
     Effect.gen(function* () {
       expect(yield* Soda3Client.countRows(ref)).toBe(113269686)

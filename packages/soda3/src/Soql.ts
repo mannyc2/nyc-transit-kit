@@ -56,7 +56,8 @@ const quote = (text: string) => `'${text.replaceAll("'", "''")}'`
 const write = (value: unknown) => (typeof value === "string" ? quote(value) : String(value))
 
 const compiler = Statement.makeCompiler({
-  // `Statement` knows no SoQL dialect. The name only matters to dialect switches, which SoQL never uses.
+  // `Statement` knows no SoQL dialect. Only dialect switches read the name; the one
+  // for "pg" writes an empty IN as `= ANY('{}')`, and `compile` refuses an empty IN first.
   dialect: "pg",
   placeholder: (_index, value) => write(value),
   onIdentifier: (name) => `\`${name}\``,
@@ -74,7 +75,10 @@ const invalidValue = (value: unknown) =>
 const invalidSegment = (segment: Statement.Segment): string | undefined => {
   switch (segment._tag) {
     case "Literal":
-      return undefined
+      // Its params are binds in another dialect's syntax; compiling would drop them.
+      return segment.params === undefined || segment.params.length === 0
+        ? undefined
+        : "SoQL has no bind parameters"
     case "Identifier":
       // SoQL has no escape for a backtick inside a quoted name.
       return segment.value === "" || segment.value.includes("`")
