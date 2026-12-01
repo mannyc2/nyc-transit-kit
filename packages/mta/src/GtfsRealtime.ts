@@ -116,6 +116,8 @@ export type CaptureManifest = typeof CaptureManifest.Type
  * MTA's `key` parameter and the fiber's `UrlParams.CurrentRedactedNames`.
  */
 export const capture = Effect.fn("GtfsRealtime.capture")(function* (feed: string, url: string) {
+  // The feed's name, not its URL, which may carry a key.
+  yield* Effect.annotateCurrentSpan("mta.feed", feed)
   const bytes = yield* fetchBytes(url)
   yield* decode(bytes)
   const digest = yield* Digest.Digest

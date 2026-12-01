@@ -322,3 +322,34 @@ describe("export", () => {
     )
   )
 })
+
+describe("spans", () => {
+  it.effect("query, export and streamRows name the dataset, and only the dataset", () => {
+    const spans: Array<Tracer.NativeSpan> = []
+    const tracer = Tracer.make({
+      span: (options) => {
+        const span = new Tracer.NativeSpan(options)
+        spans.push(span)
+        return span
+      }
+    })
+    const csv = () =>
+      new Response(NycOpenData.trafficSpeedCsv, { headers: { "content-type": "text/csv" } })
+    return Effect.gen(function* () {
+      yield* query({ query: "SELECT *" })
+      yield* Stream.runDrain(Soda3Client.streamRows({ ...ref, query: "SELECT *" }))
+      yield* Stream.runDrain(
+        Stream.unwrap(Effect.map(Soda3Client.Soda3Client, (soda) => soda.export(ref)))
+      )
+      for (const name of ["Soda3Client.query", "Soda3Client.streamRows", "Soda3Client.export"]) {
+        const span = spans.find((candidate) => candidate.name === name)
+        expect(Object.fromEntries(span?.attributes ?? [])).toEqual({
+          "socrata.domain": "data.cityofnewyork.us",
+          "socrata.dataset_id": "i4gi-tjb9"
+        })
+      }
+      const values = spans.flatMap((span) => [...span.attributes.values()].map(String))
+      expect(values.filter((value) => value.includes("test-token"))).toEqual([])
+    }).pipe(Effect.provide(soda3(speeds, csv)), Effect.withTracer(tracer))
+  })
+})

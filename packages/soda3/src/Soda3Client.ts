@@ -119,6 +119,12 @@ export class Soda3Client extends Context.Service<
   }
 >()("@nyc-transit-kit/soda3/Soda3Client") {}
 
+// Spans name the dataset, never the token.
+const datasetAttributes = (ref: DatasetRef) => ({
+  "socrata.domain": ref.domain,
+  "socrata.dataset_id": ref.datasetId
+})
+
 const soqlText = (query: string | Soql.Fragment) =>
   typeof query === "string" ? Effect.succeed(query) : Soql.compile(query)
 
@@ -158,6 +164,7 @@ export const layer = (options: { readonly appToken: Redacted.Redacted }) =>
         )
       )
       const query = Effect.fn("Soda3Client.query")(function* (request: QueryRequest) {
+        yield* Effect.annotateCurrentSpan(datasetAttributes(request))
         const response = yield* client.execute(yield* queryRequest(request))
         return yield* HttpClientResponse.schemaBodyJson(QueryResponse)(response)
       })
@@ -167,7 +174,7 @@ export const layer = (options: { readonly appToken: Redacted.Redacted }) =>
           Effect.map(exportRequest(request), (sent) =>
             HttpClientResponse.stream(client.execute(sent))
           )
-        ).pipe(Stream.withSpan("Soda3Client.export"))
+        ).pipe(Stream.withSpan("Soda3Client.export", { attributes: datasetAttributes(request) }))
 
       return Soda3Client.of({ query, export: exportBytes })
     })
@@ -194,7 +201,7 @@ export const streamRows = (
       const next = rows.length < pageSize ? Option.none<number>() : Option.some(pageNumber + 1)
       return [rows, next] as const
     })
-  )
+  ).pipe(Stream.withSpan("Soda3Client.streamRows", { attributes: datasetAttributes(request) }))
 
 // SODA3 sends `count(*)` as text, like every number in a row.
 const CountRows = Schema.Tuple([Schema.Struct({ count: NumberText })])

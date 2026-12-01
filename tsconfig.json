@@ -28,6 +28,8 @@
           "effect/Path",
           "effect/PlatformError",
           "effect/crypto",
+          "effect/devtools",
+          "effect/observability",
           "effect/sql/Statement",
           "effect/testing",
           "@effect/platform-bun",

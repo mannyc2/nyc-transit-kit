@@ -43,6 +43,7 @@
     "test": "bun --bun vitest run",
     "test:watch": "bun --bun vitest",
     "cli": "bun run apps/cli/src/bin.ts",
+    "dev:devtools": "bun run apps/cli/scripts/dev.ts",
     "build:cli": "bun run apps/cli/scripts/build.ts",
     "release": "bun run tools/release/run-ts-release.ts",
     "release:version": "bun run scripts/sync-release-version.ts",

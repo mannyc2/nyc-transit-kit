@@ -8,6 +8,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
+import * as Stream from "effect/Stream"
 
 export interface Feed {
   readonly title: string
@@ -62,4 +63,6 @@ export const probe = Effect.fn("GtfsStatic.probe")(function* (url: string) {
 
 /** The zip's bytes as they arrive. */
 export const stream = (url: string) =>
-  HttpClientResponse.stream(Effect.flatMap(okClient, (client) => client.get(url)))
+  HttpClientResponse.stream(Effect.flatMap(okClient, (client) => client.get(url))).pipe(
+    Stream.withSpan("GtfsStatic.stream")
+  )

@@ -358,7 +358,7 @@ The app. Its modules let you drive the CLI from code and read what it prints.
 
 | Export | What it does |
 | --- | --- |
-| `run(args)` | One CLI run as an Effect. It needs an `HttpClient`, Bun's platform services and a `Digest`; the binary provides `FetchHttpClient.layer`, `BunServices.layer` and `BunCrypto.layerDigest`. |
+| `run(args)` | One CLI run as an Effect. It needs an `HttpClient`, Bun's platform services and a `Digest`; the binary provides `FetchHttpClient.layer`, `BunServices.layer`, `BunCrypto.layerDigest` and its opt-in OpenTelemetry export. |
 | `command` | The `effect/cli` command tree. |
 
 ### `@nyc-transit-kit/cli/Envelope`
@@ -462,3 +462,16 @@ sends nothing for 30 s fails the run with `network-error`.
 | Environment variable | Read by |
 | --- | --- |
 | `SOCRATA_APP_TOKEN` | The CLI only, as the default for `--app-token`. |
+| `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | The CLI's OpenTelemetry export: `otlp` exports that signal, if an endpoint is set too. Unset, nothing is exported. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector's base URL; the CLI adds `/v1/traces`, `/v1/metrics` or `/v1/logs`. `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` gives one signal's full URL. |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf`, the default, or `http/json`. Effect has no gRPC exporter. |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Headers sent with every export, such as `authorization=Bearer%20...`; `OTEL_EXPORTER_OTLP_<SIGNAL>_HEADERS` for one signal. |
+| `OTEL_SDK_DISABLED` | `true` turns every export off. |
+
+Compression, timeouts and batching follow the other standard variables:
+`OTEL_EXPORTER_OTLP_COMPRESSION`, `OTEL_EXPORTER_OTLP_TIMEOUT`, their
+per-signal forms, `OTEL_BSP_*`, `OTEL_BLRP_*` and `OTEL_METRIC_EXPORT_*`.
+Exports use their own client, outside the retries, timeouts and `--dry-run`.
+A malformed variable turns export off with a warning on stderr, and the
+command runs as usual. Spans name datasets and feeds, never tokens or keys,
+and providers never receive trace headers.

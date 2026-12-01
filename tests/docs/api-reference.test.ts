@@ -43,6 +43,18 @@ const typeScriptFences = async () => {
   return fences.flat()
 }
 
+// Variables Effect reads itself when the CLI calls a function, so no Config call names them.
+const hiddenReads: Readonly<Record<string, ReadonlyArray<string>>> = {
+  "Otlp.layerFromConfig(": [
+    "OTEL_SDK_DISABLED",
+    "OTEL_TRACES_EXPORTER",
+    "OTEL_METRICS_EXPORTER",
+    "OTEL_LOGS_EXPORTER",
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_HEADERS"
+  ]
+}
+
 // The CLI reads its environment through effect/Config, as in Config.Redacted("SOCRATA_APP_TOKEN").
 const cliEnvironmentVariables = async () => {
   const sources = join(rootPath, "apps", "cli", "src")
@@ -52,6 +64,9 @@ const cliEnvironmentVariables = async () => {
       const source = await Bun.file(join(sources, file)).text()
       for (const [, name] of source.matchAll(/\bConfig\.\w+\(\s*"([A-Z][A-Z0-9_]*)"/g)) {
         if (name !== undefined) variables.add(name)
+      }
+      for (const [call, names] of Object.entries(hiddenReads)) {
+        if (source.includes(call)) for (const name of names) variables.add(name)
       }
     }
   }
@@ -263,8 +278,9 @@ describe("API reference", () => {
   it("documents the CLI's environment variables", async () => {
     const variables = await cliEnvironmentVariables()
     expect(variables).toContain("SOCRATA_APP_TOKEN")
+    expect(variables).toContain("OTEL_TRACES_EXPORTER")
     const missing: Array<string> = []
-    for (const source of ["README.md", "docs/api-reference.md"]) {
+    for (const source of ["apps/cli/README.md", "docs/api-reference.md"]) {
       const text = await read(source)
       for (const variable of variables) {
         if (!text.includes(variable)) missing.push(`${source}: ${variable}`)

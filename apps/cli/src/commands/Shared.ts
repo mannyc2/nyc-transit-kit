@@ -65,31 +65,40 @@ export const searchLimitFlag = Flag.Int("limit").pipe(
 export const soqlFromSelect = (select: string) =>
   /^\s*select\s/i.test(select) ? select : `SELECT ${select}`
 
-export const queryRows = (apiFamily: ApiFamily, ref: DatasetRef, select: string) =>
-  Effect.gen(function* () {
-    const soda = yield* Soda3Client.Soda3Client
-    const rows = yield* soda.query({ ...ref, query: soqlFromSelect(select) })
-    yield* Output.success(apiFamily, { rows })
-  })
+export const queryRows = Effect.fn("Shared.queryRows")(function* (
+  apiFamily: ApiFamily,
+  ref: DatasetRef,
+  select: string
+) {
+  const soda = yield* Soda3Client.Soda3Client
+  const rows = yield* soda.query({ ...ref, query: soqlFromSelect(select) })
+  yield* Output.success(apiFamily, { rows })
+})
 
-export const exportRows = (apiFamily: ApiFamily, ref: DatasetRef, output: string) =>
-  Effect.gen(function* () {
-    const soda = yield* Soda3Client.Soda3Client
-    const [file] = yield* writeFiles([{ path: output, content: soda.export(ref) }])
-    yield* Output.success(apiFamily, file)
-  })
+export const exportRows = Effect.fn("Shared.exportRows")(function* (
+  apiFamily: ApiFamily,
+  ref: DatasetRef,
+  output: string
+) {
+  const soda = yield* Soda3Client.Soda3Client
+  const [file] = yield* writeFiles([{ path: output, content: soda.export(ref) }])
+  yield* Output.success(apiFamily, file)
+})
 
-export const searchCatalog = (
+export const searchCatalog = Effect.fn("Shared.searchCatalog")(function* (
   apiFamily: ApiFamily,
   search: {
     readonly domain: SocrataDomain
     readonly query: string
     readonly limit: Option.Option<number>
   }
-) =>
-  Discovery.search({ ...search, limit: Option.getOrUndefined(search.limit) }).pipe(
-    Effect.flatMap((response) => Output.success(apiFamily, response))
-  )
+) {
+  const response = yield* Discovery.search({
+    ...search,
+    limit: Option.getOrUndefined(search.limit)
+  })
+  yield* Output.success(apiFamily, response)
+})
 
 const describeDataset = (name: string, dataset: Dataset) => ({
   name,
@@ -101,22 +110,24 @@ const describeDataset = (name: string, dataset: Dataset) => ({
   ...(dataset.timestampColumn === undefined ? {} : { timestampColumn: dataset.timestampColumn })
 })
 
-export const datasetInfo = (apiFamily: ApiFamily, ref: DatasetRef) =>
-  Effect.gen(function* () {
-    const result = yield* Discovery.metadata(ref)
-    const { resource } = result
-    yield* Output.success(apiFamily, {
-      id: resource.id,
-      domain: result.metadata.domain,
-      name: resource.name,
-      description: resource.description,
-      attribution: resource.attribution,
-      updatedAt: resource.updatedAt,
-      dataUpdatedAt: resource.data_updated_at,
-      permalink: result.permalink,
-      columns: Discovery.columns(result)
-    })
+export const datasetInfo = Effect.fn("Shared.datasetInfo")(function* (
+  apiFamily: ApiFamily,
+  ref: DatasetRef
+) {
+  const result = yield* Discovery.metadata(ref)
+  const { resource } = result
+  yield* Output.success(apiFamily, {
+    id: resource.id,
+    domain: result.metadata.domain,
+    name: resource.name,
+    description: resource.description,
+    attribution: resource.attribution,
+    updatedAt: resource.updatedAt,
+    dataUpdatedAt: resource.data_updated_at,
+    permalink: result.permalink,
+    columns: Discovery.columns(result)
   })
+})
 
 /**
  * `list`, `info`, `query` and `export` for one family of datasets. `select`
