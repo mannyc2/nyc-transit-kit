@@ -32,6 +32,26 @@ export const allowedInternalDependencies: Readonly<Record<string, ReadonlyArray<
   cli: ["soda3", "mta", "nyc-open-data"]
 }
 
+/**
+ * The `@stability unstable` modules each workspace's `src` may import, its kits included. An entry
+ * covers a module and the modules under it, as `allowedUnstableApis` in tsconfig.json does:
+ * `effect/http` covers `effect/http/HttpClient`. The tsconfig list is the union, plus what tests and
+ * scripts use. Published code never imports an `@stability experimental` module.
+ */
+export const allowedUnstableModules: Readonly<Record<string, ReadonlyArray<string>>> = {
+  soda3: ["effect/http", "effect/sql/Statement"],
+  mta: ["@nyc-transit-kit/soda3/testing", "effect/crypto/Digest", "effect/http"],
+  "nyc-open-data": [],
+  cli: [
+    "@effect/platform-bun",
+    "effect/cli",
+    "effect/FileSystem",
+    "effect/http",
+    "effect/PlatformError",
+    "effect/Stdio"
+  ]
+}
+
 export const expectedEffectVersion = "4.1.7"
 /**
  * Libraries accept patch releases from the pinned one up, so an app has one copy of Effect.
