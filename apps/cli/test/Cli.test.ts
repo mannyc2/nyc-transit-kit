@@ -117,17 +117,19 @@ const requestsReach = Effect.fnUntraced(function* (count: number) {
 })
 
 /**
- * One run while the clock moves a second at a time. A body read waits on
- * promises TestClock cannot see, so one big adjust could pass before the read
- * starts its timer.
+ * One run while the clock moves a second at a time. A body read and a staged
+ * file wait on promises and real I/O that TestClock cannot see, so each step
+ * also lets a few real milliseconds pass; otherwise, on a slow machine, the
+ * clock could run out before the read starts its timer.
  */
 const ntkWhileTimePasses = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
   const run = yield* Effect.forkChild(ntk(args))
-  for (let second = 0; second < 120 && run.pollUnsafe() === undefined; second++) {
+  for (let second = 0; second < 600 && run.pollUnsafe() === undefined; second++) {
+    yield* TestClock.withLive(Effect.sleep("5 millis"))
     yield* TestClock.adjust("1 second")
   }
   if (run.pollUnsafe() === undefined) {
-    return yield* Effect.die("the CLI was still running after two minutes")
+    return yield* Effect.die("the CLI was still running after ten minutes")
   }
   return yield* Fiber.join(run)
 })
