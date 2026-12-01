@@ -3,6 +3,7 @@
  */
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Headers from "effect/http/Headers"
 import * as HttpClient from "effect/http/HttpClient"
 import type * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
@@ -144,7 +145,14 @@ export const layer = (options: { readonly appToken: Redacted.Redacted }) =>
         HttpClient.mapRequest(
           HttpClientRequest.setHeader("x-app-token", Redacted.value(options.appToken))
         ),
-        HttpClient.transformResponse(Effect.flatMap(filterStatusOk))
+        HttpClient.transformResponse(Effect.flatMap(filterStatusOk)),
+        // The token is soda3's secret, so soda3 marks it, whatever names the caller set.
+        HttpClient.transform((execute) =>
+          Effect.updateService(execute, Headers.CurrentRedactedNames, (names) => [
+            ...names,
+            "x-app-token"
+          ])
+        )
       )
       const post = (url: string, body: object, headers: Readonly<Record<string, string>> = {}) =>
         client.execute(

@@ -1,8 +1,14 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Headers from "effect/http/Headers"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
+import * as Inspectable from "effect/Inspectable"
 import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
 import * as Redacted from "effect/Redacted"
 import * as Stream from "effect/Stream"
+import * as Tracer from "effect/Tracer"
 // The NYC DOT rows belong to nyc-open-data, which depends on soda3, so they are reached by path.
 import * as NycOpenData from "../../nyc-open-data/src/testing/Samples"
 import { type DatasetRef, SocrataDatasetId, SocrataDomain } from "../src/Socrata"
@@ -112,6 +118,73 @@ describe("query", () => {
       expect(error._tag).toBe("SchemaError")
     }).pipe(Effect.provide(soda3({}, () => Response.json(Samples.catalogSearchResponse))))
   )
+})
+
+describe("the app token", () => {
+  /** soda3 over the caller's own client: `wrap` changes the fake, as an app changes its HttpClient. */
+  const overCaller = (wrap: (client: HttpClient.HttpClient) => HttpClient.HttpClient) =>
+    Soda3Client.layer({ appToken: Redacted.make("test-token") }).pipe(
+      Layer.provideMerge(
+        Layer.effect(HttpClient.HttpClient, Effect.map(HttpClient.HttpClient, wrap)).pipe(
+          Layer.provideMerge(TestHttpClient.layer(TestSoda3.handler(empty)))
+        )
+      )
+    )
+
+  it.effect("shows only as <redacted> in spans, whatever names the caller set", () => {
+    const spans: Array<Tracer.NativeSpan> = []
+    const tracer = Tracer.make({
+      span: (options) => {
+        const span = new Tracer.NativeSpan(options)
+        spans.push(span)
+        return span
+      }
+    })
+    // The caller sends a secret of its own and marks it with a list that replaces the defaults.
+    const proxied = HttpClient.mapRequest(
+      HttpClientRequest.setHeader("proxy-authorization", "caller-secret")
+    )
+    return Effect.gen(function* () {
+      yield* query({ query: "SELECT *" })
+      const client = spans.find((span) => span.kind === "client")
+      expect(client?.attributes.get("http.request.header.x-app-token")).toBe("<redacted>")
+      expect(client?.attributes.get("http.request.header.proxy-authorization")).toBe("<redacted>")
+    }).pipe(
+      Effect.provide(overCaller(proxied)),
+      // Header capture is opt-in.
+      Effect.provideService(HttpClient.TracerHeaderFilter, () => true),
+      Effect.provideService(Headers.CurrentRedactedNames, ["proxy-authorization"]),
+      Effect.withTracer(tracer)
+    )
+  })
+
+  it.effect("a failed request shows no token, logged while it runs or printed after", () => {
+    const logged: Array<string> = []
+    const capture = Logger.map(Logger.formatJson, (line) => {
+      logged.push(line)
+    })
+    return Effect.gen(function* () {
+      yield* TestHttpClient.failNext({ _tag: "Disconnect" })
+      const error = yield* Effect.flip(query({ query: "SELECT *" }))
+      expect(error._tag).toBe("HttpClientError")
+      expect(logged).toHaveLength(1)
+      expect(logged[0]).toContain('"x-app-token":"<redacted>"')
+      for (const printed of [...logged, Inspectable.toStringUnknown(error), error.message]) {
+        expect(printed).not.toContain("test-token")
+      }
+    }).pipe(
+      // The caller's client logs each failure. That runs inside soda3's request,
+      // so it prints with soda3's names.
+      Effect.provide(
+        Layer.merge(
+          overCaller(
+            HttpClient.tapError((error) => Effect.logWarning("request failed", error.request))
+          ),
+          Logger.layer([capture])
+        )
+      )
+    )
+  })
 })
 
 describe("streamRows", () => {
