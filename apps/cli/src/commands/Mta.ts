@@ -105,10 +105,9 @@ const gtfsRealtimeCommand = Command.make("gtfs-rt").pipe(
           const { bytes, manifest } = yield* GtfsRealtime.capture(feed, url)
           const encoded = yield* Effect.orDie(encodeManifest(manifest))
           const manifestJson = yield* Effect.orDie(encodeManifestFile(manifest))
-          yield* writeFiles([
-            { path: config.output, content: Stream.make(bytes) },
-            textFile(config.manifestOutput, `${manifestJson}\n`)
-          ])
+          yield* writeFiles([{ path: config.output, content: Stream.make(bytes) }], {
+            manifest: textFile(config.manifestOutput, `${manifestJson}\n`)
+          })
           yield* Output.success("mta", {
             output: config.output,
             manifestOutput: config.manifestOutput,

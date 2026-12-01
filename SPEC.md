@@ -71,8 +71,11 @@ apps can depend on without inheriting anyone's product pipeline.
   package version moves on its own.
 - Error codes are a closed table in `apps/cli/src/Output.ts`. A new error type
   does not compile until it has a code.
-- Files are streamed to `<path>.partial` and renamed. A failed run leaves no
-  file and touches no destination.
+- Files are streamed into a new `.ntk-*` directory beside each destination,
+  then renamed over it, keeping the old file's mode; a manifest goes last, after
+  the old one is removed. A failure while streaming touches no destination. A
+  failure while renaming can leave some files new and no manifest, never an old
+  manifest beside new data. Only a killed run leaves a `.ntk-*` directory behind.
 - `--dry-run` swaps in an HttpClient that records and a FileSystem that writes
   nothing. The same command code runs; tokens print as `<redacted>`.
 - The CLI retries a transient failure (network, timeout, 408, 429, 5xx) twice,
