@@ -1,9 +1,10 @@
 import { readdir } from "node:fs/promises"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
 import { classifyReleaseState } from "../../scripts/check-release-remote-state"
 import {
+  codeFiles,
   dependencyGroups,
   expectedEffectPeerRange,
   expectedEffectToolingVersions,
@@ -146,6 +147,22 @@ describe("release policy", () => {
         .filter(({ action }) => !pinned.test(action))
         .map(({ workflow, action }) => `${workflow}: uses ${action}`)
     ).toEqual([])
+  })
+
+  it("runs every kit's conformance rules against the live providers each night", async () => {
+    const workflow = await Bun.file(join(rootPath, ".github/workflows/nightly.yml")).text()
+    const script = await Bun.file(join(rootPath, "scripts/conformance-live.ts")).text()
+    const kits: Array<string> = []
+    for (const workspace of workspaces) {
+      for (const file of await codeFiles(workspace, ["src/testing"])) {
+        if (/^export const conformance\b/m.test(await Bun.file(file).text())) {
+          kits.push(basename(file, ".ts"))
+        }
+      }
+    }
+    expect(kits.length).toBeGreaterThan(0)
+    expect(kits.filter((kit) => !script.includes(`${kit}.conformance(`))).toEqual([])
+    expect(workflow).toContain("bun run scripts/conformance-live.ts")
   })
 
   it("keeps both lockfiles in the format the CI's Bun reads", async () => {
