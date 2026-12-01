@@ -27,6 +27,7 @@
           "effect/FileSystem",
           "effect/Path",
           "effect/PlatformError",
+          "effect/process",
           "effect/crypto",
           "effect/devtools",
           "effect/observability",

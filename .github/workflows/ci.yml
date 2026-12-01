@@ -21,5 +21,7 @@ jobs:
       - run: bun run check
       - run: bun run build:cli
       - run: ./dist/ntk --version --json
+      # bun run check skips the binary's own test until dist/ntk is built.
+      - run: bun --bun vitest run apps/cli/test/bin.test.ts
       - run: bun run release:prepare:npm
       - run: bun run check:npm-stage

@@ -49,9 +49,10 @@ describe("layout", () => {
         }
       }
       // test/Soql.test.ts tests src/Soql.ts, and test/testing/TestSoda3.test.ts tests src/testing/TestSoda3.ts.
+      // test/bin.test.ts runs the binary built from src/bin.ts.
       for (const file of await codeFiles(workspace, ["test"])) {
         const tested = relative(join(workspace.path, "test"), file).match(
-          /^((?:[a-z]+\/)*[A-Z][A-Za-z0-9]*)\.test\.ts$/
+          /^((?:[a-z]+\/)*[A-Z][A-Za-z0-9]*|bin)\.test\.ts$/
         )?.[1]
         if (tested === undefined || !modules.has(`${tested}.ts`)) {
           offenders.push(`${display(file)}: a test is named after a module of src, at its path`)

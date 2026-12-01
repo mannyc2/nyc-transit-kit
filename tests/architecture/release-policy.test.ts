@@ -1,5 +1,5 @@
 import { readdir } from "node:fs/promises"
-import { basename, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
 import { classifyReleaseState } from "../../scripts/check-release-remote-state"
@@ -257,6 +257,50 @@ describe("release policy", () => {
         }
       }
     }
+    expect(offenders).toEqual([])
+  })
+
+  it("pins every Effect package in the CLI's dependency tree exactly", async () => {
+    // A fresh install of the 0.3.0 CLI crashed: @effect/platform-bun 4.0.6 asked for
+    // @effect/platform-node-shared ^4.0.6, which took a build for Effect 4.1, and the
+    // workspace lockfile hid it. A range is safe only when the CLI pins the same package
+    // through the catalog, at a version the range allows. (From PR #9.)
+    const exact = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/
+    const catalog = (await readManifest(rootPath)).workspaces?.catalog ?? {}
+    const cliPath = join(rootPath, "apps/cli")
+    const cli = await readManifest(cliPath)
+    const pinnedByCli = (name: string, range: string) => {
+      const version = cli.dependencies?.[name] === "catalog:" ? catalog[name] : undefined
+      return version !== undefined && exact.test(version) && Bun.semver.satisfies(version, range)
+    }
+    const internal = new Map(
+      workspaces.map((workspace) => [`@nyc-transit-kit/${workspace.name}`, workspace.path])
+    )
+    const offenders: Array<string> = []
+    const seen = new Set<string>()
+    const walk = async (directory: string): Promise<void> => {
+      // Read as plain JSON: Effect's own manifests nest their exports.
+      const manifest: {
+        readonly name: string
+        readonly version: string
+        readonly dependencies?: Readonly<Record<string, string>>
+      } = await Bun.file(join(directory, "package.json")).json()
+      const id = `${manifest.name}@${manifest.version}`
+      if (seen.has(id)) {
+        return
+      }
+      seen.add(id)
+      for (const [name, spec] of Object.entries(manifest.dependencies ?? {})) {
+        const range = spec === "catalog:" ? (catalog[name] ?? spec) : spec
+        if (isEffectRuntimePackage(name) && !exact.test(range) && !pinnedByCli(name, range)) {
+          offenders.push(`${id} depends on ${name} ${spec}`)
+        }
+        await walk(
+          internal.get(name) ?? dirname(Bun.resolveSync(`${name}/package.json`, directory))
+        )
+      }
+    }
+    await walk(cliPath)
     expect(offenders).toEqual([])
   })
 })
