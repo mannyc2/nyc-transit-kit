@@ -22,8 +22,9 @@ Conventions that hold everywhere:
   `Effect.retry` and `Effect.timeout` where you run it.
 - Failures are typed: `HttpClientError` for transport and status failures,
   `SocrataError` with Socrata's own sentence, `DatasetNotFound`, `SoqlError`,
-  `SchemaError` for a response that does not match its schema, and
-  `GtfsRealtimeDecodeError`.
+  `HttpBodyError` for a SODA3 request body that breaks its schema (refused
+  before anything is sent), `SchemaError` for a response that does not match
+  its schema, and `GtfsRealtimeDecodeError`.
 - Nothing reads the environment. Tokens and keys are `Redacted` values you
   pass in.
 

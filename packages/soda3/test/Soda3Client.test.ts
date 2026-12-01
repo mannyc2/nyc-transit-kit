@@ -77,6 +77,21 @@ describe("query", () => {
     }).pipe(Effect.provide(soda3(empty)))
   )
 
+  it.effect("a body that breaks QueryBody is refused before anything is sent", () =>
+    Effect.gen(function* () {
+      const pages = [
+        { pageNumber: 1, pageSize: 0 },
+        { pageNumber: -1, pageSize: 10 },
+        { pageNumber: 1, pageSize: 1.5 }
+      ]
+      for (const page of pages) {
+        const error = yield* Effect.flip(query({ query: "SELECT *", page }))
+        expect(error).toMatchObject({ _tag: "HttpBodyError", reason: { _tag: "SchemaError" } })
+      }
+      expect(yield* TestHttpClient.requests).toEqual([])
+    }).pipe(Effect.provide(soda3(speeds)))
+  )
+
   it.effect("a refusal carries Socrata's own sentence", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(query({ query: "SELECT *" }))
@@ -271,6 +286,14 @@ describe("export", () => {
       })
       expect(open?.url.pathname).toBe("/api/v3/views/i4gi-tjb9/export.csv")
       expect(open?.headers.range).toBe("bytes=10-")
+    }).pipe(Effect.provide(soda3({}, csv)))
+  )
+
+  it.effect("a body that breaks ExportBody is refused before anything is sent", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(exported({ timeout: 0 }))
+      expect(error).toMatchObject({ _tag: "HttpBodyError", reason: { _tag: "SchemaError" } })
+      expect(yield* TestHttpClient.requests).toEqual([])
     }).pipe(Effect.provide(soda3({}, csv)))
   )
 

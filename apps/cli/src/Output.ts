@@ -11,6 +11,7 @@ import * as Context from "effect/Context"
 import type * as CliError from "effect/cli/CliError"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import type * as HttpBody from "effect/http/HttpBody"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as JsonPointer from "effect/JsonPointer"
 import * as Layer from "effect/Layer"
@@ -88,6 +89,7 @@ export class Reported extends Schema.TaggedError<Reported>()("Reported", {}) {
 export type CommandError =
   | CliError.CliError
   | HttpClientError.HttpClientError
+  | HttpBody.HttpBodyError
   | SocrataError
   | SoqlError
   | DatasetNotFound
@@ -116,6 +118,8 @@ const cliCodes = {
   ShowHelp: "missing-command",
   UserError: "command-failed"
 } satisfies Record<CliError.CliError["_tag"], ErrorCode>
+
+const formatIssue = SchemaIssue.makeFormatterDefault()
 
 // Flags that fall back to an environment variable; a missing-flag error names both.
 const environmentFallbacks: Readonly<Record<string, string>> = { "app-token": "SOCRATA_APP_TOKEN" }
@@ -147,6 +151,15 @@ export const errorDetail = (error: CommandError): ErrorDetail => {
       const failed = HttpClientError.isHttpClientError(cause) ? cause : error
       return { code: httpCodes[failed.reason._tag], message: failed.message }
     }
+    // soda3 checks request bodies before sending; the CLI builds none that fails.
+    case "HttpBodyError":
+      return {
+        code: httpCodes.EncodeError,
+        message:
+          error.reason._tag === "SchemaError"
+            ? formatIssue(error.reason.issue)
+            : "The request body could not be written as JSON"
+      }
     case "SocrataError":
       return { code: "socrata-error", message: error.message }
     // The CLI sends SoQL as text, which cannot fail to compile; a fragment built from flags would be a bad flag.
