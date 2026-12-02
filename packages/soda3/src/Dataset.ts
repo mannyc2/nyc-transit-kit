@@ -3,6 +3,7 @@
  * queried and decoded as typed rows.
  */
 import * as Effect from "effect/Effect"
+import * as Csv from "effect/encoding/Csv"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import type { DatasetRef } from "./Socrata"
@@ -73,4 +74,43 @@ export const exportBytes = (
       soda.export({ ...body, domain: dataset.domain, datasetId: dataset.datasetId })
     ),
     Stream.withSpan("Dataset.exportBytes")
+  )
+
+/**
+ * What an export read as records takes: SODA3's own CSV, whole, narrowed by
+ * `query` when given. A byte range or another separator would break the records.
+ */
+export type ExportRecordsBody = Omit<
+  Soda3Client.ExportRequest,
+  "domain" | "datasetId" | "range" | "serializationOptions"
+>
+
+/**
+ * The dataset's SODA3 export as records, one per CSV row, read as the bytes
+ * arrive. Keys come from the export's header, which holds column display
+ * names such as `SPEED`, not field names such as `speed`. Every cell is text,
+ * an empty cell is `""`, and SODA3 writes timestamps for people:
+ * `2026 Oct 26 10:48:03 PM`. Quoted commas, line breaks and doubled quotes
+ * read as RFC 4180 has them; a malformed file fails with `CsvError`.
+ */
+export const exportRecords = (dataset: DatasetRef, body: ExportRecordsBody = {}) =>
+  exportBytes(dataset, body).pipe(
+    Stream.pipeThroughChannel(Csv.decode({ headers: true })),
+    Stream.withSpan("Dataset.exportRecords")
+  )
+
+/**
+ * The export's records decoded with `schema`. Its encoded side is keyed by the
+ * header, as `Schema.encodeKeys` writes it, and cells are parsed from text, so
+ * `Schema.Number` reads `"58.4"` as 58.4. A record that breaks the schema fails
+ * with a `SchemaError`.
+ */
+export const exportRows = <S extends Schema.Constraint>(
+  dataset: DatasetRef,
+  schema: S,
+  body: ExportRecordsBody = {}
+) =>
+  exportBytes(dataset, body).pipe(
+    Stream.pipeThroughChannel(Csv.decodeSchema(schema)({ headers: true })),
+    Stream.withSpan("Dataset.exportRows")
   )

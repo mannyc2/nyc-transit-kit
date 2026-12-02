@@ -2,9 +2,13 @@
  * The Socrata Discovery API: catalog search and dataset metadata. It needs no
  * app token.
  */
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
+import * as Request from "effect/Request"
+import * as RequestResolver from "effect/RequestResolver"
 import * as Schema from "effect/Schema"
 import { type DatasetRef, filterStatusOk, SocrataDatasetId, SocrataDomain } from "./Socrata"
 
@@ -91,15 +95,66 @@ export const search = Effect.fn("Discovery.search")(function* (search: Search) {
   return yield* HttpClientResponse.schemaBodyJson(SearchResponse)(response)
 })
 
-/** The Discovery entry of one dataset. */
+// Discovery answered up to 100 results without a `limit` (2026-12-02), so a batch holds 100 ids.
+const batchSize = 100
+
+type MetadataError = DatasetNotFound | Effect.Error<ReturnType<typeof search>>
+
+class GetMetadata extends Request.Class<
+  Pick<DatasetRef, "domain" | "datasetId">,
+  CatalogResult,
+  MetadataError,
+  HttpClient.HttpClient
+> {}
+
+// One search per domain per batch, each id its own `ids` parameter. An id Discovery leaves out is
+// DatasetNotFound for that lookup alone; a failed search fails every lookup in its batch. A batch
+// runs in the context of its first lookup, so it searches with that lookup's HttpClient; only the
+// client is provided again, which keeps the batch's span as the search's parent.
+const resolver = RequestResolver.makeGrouped<GetMetadata, SocrataDomain>({
+  key: (entry) => entry.request.domain,
+  resolver: (entries, domain) =>
+    Effect.gen(function* () {
+      const ids = Array.from(new Set(entries.map((entry) => entry.request.datasetId)))
+      const { results } = yield* search({ domain, ids, limit: ids.length })
+      for (const entry of entries) {
+        const { datasetId } = entry.request
+        const result = results.find((candidate) => candidate.resource.id === datasetId)
+        entry.completeUnsafe(
+          result === undefined
+            ? Exit.fail(new DatasetNotFound({ domain, datasetId }))
+            : Exit.succeed(result)
+        )
+      }
+    }).pipe(
+      Effect.provideService(
+        HttpClient.HttpClient,
+        Context.get(entries[0].context, HttpClient.HttpClient)
+      )
+    )
+}).pipe(
+  RequestResolver.batchN(batchSize),
+  RequestResolver.withSpan("Discovery.metadata.batch", (entries) => ({
+    attributes: { "socrata.domain": entries[0].request.domain }
+  }))
+)
+
+/**
+ * The Discovery entry of one dataset. Lookups that run concurrently share one
+ * search per domain, up to 100 ids at a time, so
+ * `Effect.forEach(refs, Discovery.metadata, { concurrency: "unbounded" })`
+ * sends one request for 100 datasets. A lone lookup waits one `yieldNow` for
+ * company. Nothing is cached: how stale an entry may be is the caller's call.
+ */
 export const metadata = Effect.fn("Discovery.metadata")(function* (ref: DatasetRef) {
   yield* Effect.annotateCurrentSpan({
     "socrata.domain": ref.domain,
     "socrata.dataset_id": ref.datasetId
   })
-  const { results } = yield* search({ domain: ref.domain, ids: [ref.datasetId] })
-  const result = results.find((candidate) => candidate.resource.id === ref.datasetId)
-  return result ?? (yield* new DatasetNotFound({ domain: ref.domain, datasetId: ref.datasetId }))
+  return yield* Effect.request(
+    new GetMetadata({ domain: ref.domain, datasetId: ref.datasetId }),
+    resolver
+  )
 })
 
 /** Discovery lists columns as four parallel arrays; this zips them. */

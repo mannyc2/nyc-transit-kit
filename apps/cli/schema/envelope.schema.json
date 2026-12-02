@@ -14,7 +14,7 @@
               "enum": ["socrata", "mta", "nyc-open-data", "nyc-dot", "cli"]
             },
             "generatedAt": { "type": "string" },
-            "schemaVersion": { "type": "string", "enum": ["0.3.0"] }
+            "schemaVersion": { "type": "string", "enum": ["0.4.0"] }
           },
           "required": ["apiFamily", "generatedAt", "schemaVersion"],
           "additionalProperties": true
@@ -35,6 +35,8 @@
               "enum": [
                 "socrata-error",
                 "dataset-not-found",
+                "feed-not-found",
+                "table-not-found",
                 "http-status",
                 "network-error",
                 "invalid-url",
@@ -78,7 +80,7 @@
               "enum": ["socrata", "mta", "nyc-open-data", "nyc-dot", "cli"]
             },
             "generatedAt": { "type": "string" },
-            "schemaVersion": { "type": "string", "enum": ["0.3.0"] }
+            "schemaVersion": { "type": "string", "enum": ["0.4.0"] }
           },
           "required": ["apiFamily", "generatedAt", "schemaVersion"],
           "additionalProperties": true

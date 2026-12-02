@@ -14,6 +14,7 @@ import * as Flag from "effect/cli/Flag"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
+import * as Cache from "../Cache"
 import type { ApiFamily } from "../Envelope"
 import { writeFiles } from "../Files"
 import * as Output from "../Output"
@@ -57,6 +58,11 @@ export const appTokenFlag = Flag.Redacted("app-token").pipe(
   Flag.withDescription(
     "Socrata app token; defaults to SOCRATA_APP_TOKEN. SODA3 rejects query and export without one."
   )
+)
+
+const refreshFlag = Flag.Boolean("refresh").pipe(
+  Flag.withDescription(`Ask Discovery even if ntk asked within ${Cache.timeToLive}.`),
+  Flag.withDefault(false)
 )
 
 export const searchQueryFlag = Flag.String("query").pipe(Flag.withDescription("Search text."))
@@ -118,23 +124,26 @@ const describeDataset = (name: string, dataset: Dataset) => ({
   ...(dataset.timestampColumn === undefined ? {} : { timestampColumn: dataset.timestampColumn })
 })
 
+/** What `info` prints of a dataset's Discovery result. */
+export const describeMetadata = (result: Discovery.CatalogResult) => ({
+  id: result.resource.id,
+  domain: result.metadata.domain,
+  name: result.resource.name,
+  description: result.resource.description,
+  attribution: result.resource.attribution,
+  updatedAt: result.resource.updatedAt,
+  dataUpdatedAt: result.resource.data_updated_at,
+  permalink: result.permalink,
+  columns: Discovery.columns(result)
+})
+
 export const datasetInfo = Effect.fn("Shared.datasetInfo")(function* (
   apiFamily: ApiFamily,
-  ref: DatasetRef
+  ref: DatasetRef,
+  refresh: boolean
 ) {
-  const result = yield* Discovery.metadata(ref)
-  const { resource } = result
-  yield* Output.success(apiFamily, {
-    id: resource.id,
-    domain: result.metadata.domain,
-    name: resource.name,
-    description: resource.description,
-    attribution: resource.attribution,
-    updatedAt: resource.updatedAt,
-    dataUpdatedAt: resource.data_updated_at,
-    permalink: result.permalink,
-    columns: Discovery.columns(result)
-  })
+  const cache = yield* Cache.Cache
+  yield* Output.success(apiFamily, describeMetadata(yield* cache.metadata(ref, { refresh })))
 })
 
 /**
@@ -153,7 +162,10 @@ export const datasetCommands = (options: {
     Command.make("list", {}, () =>
       Output.success(apiFamily, { datasets: Record.collect(datasets, describeDataset) })
     ).pipe(Command.withShortDescription(`List curated ${label} datasets.`)),
-    Command.make("info", { ref: select }, ({ ref }) => datasetInfo(apiFamily, ref)).pipe(
+    Command.make("info", { ref: select, refresh: refreshFlag }, ({ ref, refresh }) =>
+      datasetInfo(apiFamily, ref, refresh)
+    ).pipe(
+      Command.provide(Cache.layer),
       Command.withShortDescription(`Show a ${label} dataset's metadata and columns.`)
     ),
     Command.make("query", { ref: select, select: selectFlag, appToken: appTokenFlag }, (config) =>

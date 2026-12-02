@@ -3,6 +3,7 @@
  * it. Also the closed table of error codes.
  */
 import type { GtfsRealtimeDecodeError } from "@nyc-transit-kit/mta/GtfsRealtime"
+import type * as GtfsStatic from "@nyc-transit-kit/mta/GtfsStatic"
 import type { DatasetNotFound } from "@nyc-transit-kit/soda3/Discovery"
 import type { SocrataError } from "@nyc-transit-kit/soda3/Socrata"
 import type { SoqlError } from "@nyc-transit-kit/soda3/Soql"
@@ -95,6 +96,9 @@ export type CommandError =
   | DatasetNotFound
   | Schema.SchemaError
   | GtfsRealtimeDecodeError
+  | GtfsStatic.FeedNotFound
+  // TableNotFound, and the ZipError and CsvError of a damaged zip.
+  | Stream.Error<ReturnType<typeof GtfsStatic.table>>
   | PlatformError.PlatformError
 
 const httpCodes = {
@@ -171,6 +175,14 @@ export const errorDetail = (error: CommandError): ErrorDetail => {
       return schemaErrorDetail(error)
     case "GtfsRealtimeDecodeError":
       return { code: "not-gtfs-realtime", message: error.message }
+    case "FeedNotFound":
+      return { code: "feed-not-found", message: error.message }
+    case "TableNotFound":
+      return { code: "table-not-found", message: error.message }
+    // A zip or CSV the provider sent damaged.
+    case "ZipError":
+    case "CsvError":
+      return { code: "unexpected-response", message: error.message }
     case "PlatformError":
       return { code: "file-error", message: error.message }
     case "MissingOption": {

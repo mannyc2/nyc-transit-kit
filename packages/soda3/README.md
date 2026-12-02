@@ -42,6 +42,11 @@ export const program = rows.pipe(
   as "This request must be authenticated or have an application token".
 - Nothing retries or times out on its own; compose `HttpClient.retryTransient`
   and `Effect.timeout` where you run it.
+- `Dataset.exportRecords` reads a CSV export as records keyed by its header,
+  and `Dataset.exportRows` decodes each with your schema, as the export
+  arrives. The header holds display names, such as `SPEED`, and cells are text.
+- `Discovery.metadata` lookups that run together, as in `Effect.forEach` with
+  concurrency, share one search per domain, up to 100 ids.
 - Modules: `/Soda3Client`, `/Dataset`, `/Discovery`, `/Soql`, `/Socrata`, and
   the test kit: `/testing/TestHttpClient`, `/testing/TestSoda3`,
   `/testing/Samples`.

@@ -81,6 +81,100 @@ describe("metadata", () => {
   )
 })
 
+describe("metadata in a batch", () => {
+  const busLanes = SocrataDatasetId.make("ycrg-ses3")
+  // The real answer to `ids=i4gi-tjb9&ids=ycrg-ses3&ids=zzzz-zzzz`.
+  const both = TestSoda3.layer({ catalog: Samples.catalogMultiIdResponse.results })
+  const lookUp = (ids: ReadonlyArray<string>, on = domain) =>
+    Effect.forEach(
+      ids,
+      (id) =>
+        Effect.result(Discovery.metadata({ domain: on, datasetId: SocrataDatasetId.make(id) })),
+      { concurrency: "unbounded" }
+    )
+
+  it.effect("concurrent lookups on one domain share one search", () =>
+    Effect.gen(function* () {
+      const [speeds, lanes] = yield* lookUp([datasetId, busLanes])
+      expect(speeds?._tag === "Success" && speeds.success.resource.name).toBe("DOT Traffic Speeds")
+      expect(lanes?._tag === "Success" && lanes.success.resource.name).toBe(
+        "Bus Lanes - Local Streets"
+      )
+      const requests = yield* TestHttpClient.requests
+      expect(requests).toHaveLength(1)
+      expect(requests[0]?.url.searchParams.getAll("ids")).toEqual(["i4gi-tjb9", "ycrg-ses3"])
+      expect(requests[0]?.url.searchParams.get("limit")).toBe("2")
+    }).pipe(Effect.provide(both))
+  )
+
+  it.effect("an id Discovery leaves out fails alone", () =>
+    Effect.gen(function* () {
+      const [speeds, missing] = yield* lookUp([datasetId, "zzzz-zzzz"])
+      expect(speeds?._tag).toBe("Success")
+      expect(missing?._tag === "Failure" && missing.failure).toMatchObject({
+        _tag: "DatasetNotFound",
+        datasetId: "zzzz-zzzz"
+      })
+      expect(yield* TestHttpClient.requests).toHaveLength(1)
+    }).pipe(Effect.provide(both))
+  )
+
+  it.effect("the same id asked twice is asked for once", () =>
+    Effect.gen(function* () {
+      const results = yield* lookUp([datasetId, datasetId])
+      expect(results.map((result) => result._tag)).toEqual(["Success", "Success"])
+      const [request] = yield* TestHttpClient.requests
+      expect(request?.url.searchParams.getAll("ids")).toEqual(["i4gi-tjb9"])
+    }).pipe(Effect.provide(both))
+  )
+
+  it.effect("a failed search fails every lookup in its batch", () =>
+    Effect.gen(function* () {
+      const results = yield* lookUp([datasetId, busLanes])
+      expect(results.map((result) => result._tag === "Failure" && result.failure._tag)).toEqual([
+        "SocrataError",
+        "SocrataError"
+      ])
+      expect(yield* TestHttpClient.requests).toHaveLength(1)
+    }).pipe(
+      Effect.provide(
+        TestHttpClient.layer(() => Response.json(Samples.discoveryDomainNotFound, { status: 404 }))
+      )
+    )
+  )
+
+  it.effect("each domain gets its own search", () =>
+    Effect.gen(function* () {
+      yield* Effect.all(
+        [lookUp([datasetId]), lookUp(["vp7y-xvqf"], SocrataDomain.make("data.ny.gov"))],
+        {
+          concurrency: "unbounded"
+        }
+      )
+      const requests = yield* TestHttpClient.requests
+      expect(
+        requests
+          .map((request) => request.url.searchParams.get("domains") ?? "")
+          .sort((a, b) => a.localeCompare(b))
+      ).toEqual(["data.cityofnewyork.us", "data.ny.gov"])
+    }).pipe(Effect.provide(both))
+  )
+
+  it.effect("a search carries at most 100 ids", () =>
+    Effect.gen(function* () {
+      const ids = Array.from(
+        { length: 101 },
+        (_, index) => `t${String(index).padStart(3, "0")}-test`
+      )
+      yield* lookUp(ids)
+      const requests = yield* TestHttpClient.requests
+      expect(requests.map((request) => request.url.searchParams.getAll("ids").length)).toEqual([
+        100, 1
+      ])
+    }).pipe(Effect.provide(both))
+  )
+})
+
 it.effect("columns zips Discovery's parallel column arrays", () =>
   Effect.gen(function* () {
     const result = yield* Discovery.metadata({ domain, datasetId })
@@ -115,8 +209,14 @@ it.effect("spans name the domain, and metadata the dataset too", () => {
     expect(Object.fromEntries(search?.attributes ?? [])).toEqual({
       "socrata.domain": "data.cityofnewyork.us"
     })
-    // metadata searches, and the search sends the request.
-    expect(Option.getOrUndefined(search?.parent ?? Option.none())).toBe(named("Discovery.metadata"))
+    // metadata joins a batch, the batch searches, and the search sends the request.
+    const batch = named("Discovery.metadata.batch")
+    expect(Object.fromEntries(batch?.attributes ?? [])).toEqual({
+      batchSize: 1,
+      "socrata.domain": "data.cityofnewyork.us"
+    })
+    expect(batch?.links.map((link) => link.span)).toEqual([named("Discovery.metadata")])
+    expect(Option.getOrUndefined(search?.parent ?? Option.none())).toBe(batch)
     const client = spans.find((span) => span.kind === "client")
     expect(Option.getOrUndefined(client?.parent ?? Option.none())).toBe(search)
   }).pipe(Effect.provide(catalog), Effect.withTracer(tracer))

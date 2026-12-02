@@ -8,6 +8,7 @@ import { join } from "node:path"
 import * as BunServices from "@effect/platform-bun/BunServices"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Base64Url from "effect/encoding/Base64Url"
 import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
 import * as ChildProcess from "effect/process/ChildProcess"
@@ -45,26 +46,28 @@ const onlyEnvelope = (stdout: string) => {
   return decodeEnvelope(lines[0])
 }
 
-/** A server that starts a download and never finishes it. */
-const stalledDownload = Effect.acquireRelease(
-  Effect.sync(() =>
-    Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      idleTimeout: 0,
-      fetch: () =>
-        new Response(new ReadableStream({ start: (body) => body.enqueue(new Uint8Array(1024)) }), {
-          headers: { "content-type": "application/zip" }
-        })
-    })
-  ),
-  (server) => Effect.promise(() => server.stop(true))
-)
+/** A server that starts a download, with these headers, and never finishes it. */
+const stalledDownload = (headers: Readonly<Record<string, string>> = {}) =>
+  Effect.acquireRelease(
+    Effect.sync(() =>
+      Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        idleTimeout: 0,
+        fetch: () =>
+          new Response(
+            new ReadableStream({ start: (body) => body.enqueue(new Uint8Array(1024)) }),
+            { headers: { "content-type": "application/zip", ...headers } }
+          )
+      })
+    ),
+    (server) => Effect.promise(() => server.stop(true))
+  )
 
 /** True once a download has staged its first bytes in a `.ntk-*` directory. */
 const downloadStarted = (fs: FileSystem.FileSystem, directory: string) =>
   fs.readDirectory(directory, { recursive: true }).pipe(
-    Effect.map((entries) => entries.find((entry) => /^\.ntk-[^/]+\/0$/.test(entry))),
+    Effect.map((entries) => entries.find((entry) => /^\.ntk-[^/]+\/[^/]+$/.test(entry))),
     Effect.flatMap((staged) =>
       staged === undefined
         ? Effect.succeed(false)
@@ -150,7 +153,7 @@ describe.skipIf(!built)(built ? "dist/ntk" : "dist/ntk (not built: run bun run b
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const server = yield* stalledDownload
+        const server = yield* stalledDownload()
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: "ntk-bin-" })
         const handle = yield* ChildProcess.make(
           binary,
@@ -177,6 +180,42 @@ describe.skipIf(!built)(built ? "dist/ntk" : "dist/ntk (not built: run bun run b
         expect(yield* handle.exitCode).toBe(130)
         expect(yield* Fiber.join(stdout)).toBe("")
         expect(yield* fs.readDirectory(directory)).toEqual([])
+      }).pipe(Effect.provide(BunServices.layer)),
+    10_000
+  )
+
+  it.live(
+    "SIGINT during a download that came with an ETag parks what arrived, to resume",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const server = yield* stalledDownload({ etag: '"abc"' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "ntk-bin-" })
+        const handle = yield* ChildProcess.make(
+          binary,
+          [
+            "--json",
+            "mta",
+            "gtfs-static",
+            "fetch",
+            "--feed",
+            "subway-regular",
+            "--output",
+            join(directory, "subway.zip"),
+            "--url",
+            `http://127.0.0.1:${server.port}/gtfs.zip`
+          ],
+          options
+        )
+        yield* downloadStarted(fs, directory).pipe(
+          Effect.repeat({ until: (started) => started, schedule: Schedule.spaced("20 millis") }),
+          Effect.timeout("5 seconds")
+        )
+        yield* handle.kill({ killSignal: "SIGINT" })
+        expect(yield* handle.exitCode).toBe(130)
+        const parked = `.subway.zip.ntk-partial-${Base64Url.encode('"abc"')}`
+        expect(yield* fs.readDirectory(directory)).toEqual([parked])
+        expect((yield* fs.stat(join(directory, parked))).size).toBe(1024n)
       }).pipe(Effect.provide(BunServices.layer)),
     10_000
   )

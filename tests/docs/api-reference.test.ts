@@ -57,7 +57,8 @@ const hiddenReads: Readonly<Record<string, ReadonlyArray<string>>> = {
     "OTEL_LOGS_EXPORTER",
     "OTEL_EXPORTER_OTLP_ENDPOINT",
     "OTEL_EXPORTER_OTLP_HEADERS"
-  ]
+  ],
+  "UserDirectories.layer": ["XDG_CACHE_HOME", "HOME"]
 }
 
 // The CLI reads its environment through effect/Config, as in Config.Redacted("SOCRATA_APP_TOKEN").
@@ -129,7 +130,13 @@ const documentedExports: Readonly<Record<string, ReadonlyArray<string>>> = {
     "countRows",
     "viewUrl"
   ],
-  "@nyc-transit-kit/soda3/Dataset": ["query", "stream", "exportBytes"],
+  "@nyc-transit-kit/soda3/Dataset": [
+    "query",
+    "stream",
+    "exportBytes",
+    "exportRecords",
+    "exportRows"
+  ],
   "@nyc-transit-kit/soda3/Discovery": ["search", "metadata", "columns", "url", "DatasetNotFound"],
   "@nyc-transit-kit/soda3/Socrata": [
     "SocrataDomain",
@@ -171,7 +178,8 @@ const documentedExports: Readonly<Record<string, ReadonlyArray<string>>> = {
     "discardWithPaging",
     "catalogSearchResponse",
     "discoveryDomainNotFound",
-    "discoveryNoResults"
+    "discoveryNoResults",
+    "catalogMultiIdResponse"
   ],
   "@nyc-transit-kit/mta": [
     "BusTime",
@@ -180,7 +188,15 @@ const documentedExports: Readonly<Record<string, ReadonlyArray<string>>> = {
     "GtfsStatic",
     "MtaOpenData"
   ],
-  "@nyc-transit-kit/mta/GtfsStatic": ["feeds", "probe", "stream"],
+  "@nyc-transit-kit/mta/GtfsStatic": [
+    "feeds",
+    "probe",
+    "stream",
+    "download",
+    "table",
+    "TableNotFound",
+    "FeedNotFound"
+  ],
   "@nyc-transit-kit/mta/GtfsRealtime": [
     "feeds",
     "decode",
@@ -190,9 +206,19 @@ const documentedExports: Readonly<Record<string, ReadonlyArray<string>>> = {
     "fetchMessage",
     "capture",
     "CaptureManifest",
-    "GtfsRealtimeDecodeError"
+    "GtfsRealtimeDecodeError",
+    "FeedNotFound",
+    "nyctFeedHeader",
+    "nyctTripDescriptor",
+    "nyctStopTimeUpdate"
   ],
-  "@nyc-transit-kit/mta/ElevatorEscalator": ["feeds", "fetchRows", "Outage", "Equipment"],
+  "@nyc-transit-kit/mta/ElevatorEscalator": [
+    "feeds",
+    "fetchRows",
+    "Outage",
+    "Equipment",
+    "FeedNotFound"
+  ],
   "@nyc-transit-kit/mta/BusTime": ["feeds", "fetchJson"],
   "@nyc-transit-kit/mta/MtaOpenData": ["domain", "datasets", "CatalogRow"],
   "@nyc-transit-kit/mta/testing/TestMta": ["handler", "layer", "conformance"],
@@ -207,7 +233,11 @@ const documentedExports: Readonly<Record<string, ReadonlyArray<string>>> = {
     "gtfsStaticAccessDenied",
     "gtfsStaticHeadHeaders",
     "gtfsStaticZipStart",
-    "busTimeKeyRequired"
+    "busTimeKeyRequired",
+    "lirrHeadHeaders",
+    "lirrZip",
+    "gtfsStaticPreconditionFailed",
+    "gtfsStaticInvalidRange"
   ],
   "@nyc-transit-kit/nyc-open-data": ["NycDot", "NycOpenData"],
   "@nyc-transit-kit/nyc-open-data/NycDot": [

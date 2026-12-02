@@ -103,7 +103,7 @@ const bytes = (base64: string) => Uint8Array.from(atob(base64), (char) => char.c
 
 /**
  * Staten Island Railway trip updates, nyct%2Fgtfs-si: the header and first three
- * entities (two trip updates and a vehicle), re-encoded with gtfs-realtime-bindings.
+ * entities (two trip updates and a vehicle), re-encoded.
  */
 export const statenIslandRailwayFeed = bytes(
   "CiEKAzEuMBiAsILXBso+EwoDMS4wEgwKAlNJEgYQkMyC1wYScAoIMDAwMDAxU0kaZAo/Cg4wNDY1MDBfU0kuTjI4UhIIMDc6NDY6NDQaCDIwMjYxMDI3KgJTU8o+FAoQMVNTIDA3NDUgVE5WL1NURxABEiESBhDqwILXBhoGEOrAgtcGIgRTMzFOOAfKPgYKATkSATkSXQoIMDAwMDAyU0kiUQo/Cg4wNDY1MDBfU0kuTjI4UhIIMDc6NDY6NDQaCDIwMjYxMDI3KgJTU8o+FAoQMVNTIDA3NDUgVE5WL1NURxABGAsgASimqYLXBjoEUzIyThKWAQoIMDAwMDAzU0kaiQEKPwoOMDQ4MDAwX1NJLk4yOFISCDA4OjAwOjQzGggyMDI2MTAyNyoCU1PKPhQKEDFTUyAwODAwIFROVi9TVEcQARIjEgYQtrCC1wYaBhC2sILXBiIEUzIyTjgHyj4ICgIwMRICMDESIRIGEOrAgtcGGgYQ6sCC1wYiBFMzMU44B8o+BgoBNhIBNg=="
@@ -158,3 +158,36 @@ export const busTimeKeyRequired = {
     }
   }
 } as const
+
+/** Headers of `HEAD gtfslirr.zip`, captured 2026-12-02. */
+export const lirrHeadHeaders = {
+  "content-type": "application/zip",
+  "content-length": "1691804",
+  "accept-ranges": "bytes",
+  "last-modified": "Mon, 30 Nov 2026 13:16:42 GMT",
+  etag: '"e5adf117454372ebb879334cabc861cd"'
+} as const
+
+/**
+ * gtfslirr.zip cut down to agency.txt, calendar_dates.txt, feed_info.txt and
+ * routes.txt: their local entries as the MTA wrote them, deflated, and a
+ * central directory rebuilt for the four. Captured 2026-12-02.
+ */
+export const lirrZip = bytes(
+  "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"
+)
+
+/**
+ * The static bucket's answer to `Range` with an `If-Match` that does not
+ * hold, because the zip changed: HTTP 412, captured 2026-12-02 on gtfslirr.zip.
+ */
+export const gtfsStaticPreconditionFailed =
+  '<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>PreconditionFailed</Code><Message>At least one of the pre-conditions you specified did not hold</Message><Condition>If-Match</Condition><RequestId>ZWYG1GHAKY02CG33</RequestId><HostId>PZuC7r0RWdkMF6v4iB7vkhDtwz5xMnSZRk3AnnMBGuxYdeHXI/WhNRDxQxV03L6Q21JoEDnowZN4CP093chlHMfHqXRBW640</HostId></Error>'
+
+/**
+ * The static bucket's answer to `Range: bytes=1691804-` with an `If-Match`
+ * that holds, on the 1,691,804-byte gtfslirr.zip: HTTP 416, captured 2026-12-02.
+ * A 412 wins over a 416, so a 416 under `If-Match` means the start held is the whole zip.
+ */
+export const gtfsStaticInvalidRange =
+  '<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>InvalidRange</Code><Message>The requested range is not satisfiable</Message><RangeRequested>bytes=1691804-</RangeRequested><ActualObjectSize>1691804</ActualObjectSize><RequestId>ZWYRVZ1ATC3ZQV9E</RequestId><HostId>c2nZrlsS4KWNdlRHKVoNjxQAKMOsDmbfKchSa9cmJ60Dw2gX/nwgjSov35weNH2sOGlr0gzu6ooxJe3RT1X3e72RagZc9Dd8</HostId></Error>'

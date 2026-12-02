@@ -53,8 +53,10 @@ transit data. The standing decisions are in `SPEC.md`; read it first.
 - Each workspace may import only the unstable Effect modules listed for it in
   `allowedUnstableModules` (`tests/architecture/helpers.ts`); the editor and
   Oxlint read `allowedUnstableApis` in `tsconfig.json`. Add a new one to both,
-  listing it only for the workspace that needs it. Experimental modules never
-  go in a published package.
+  listing it only for the workspace that needs it. Experimental modules go in
+  a published package only when listed for its workspace in
+  `allowedExperimentalModules` and in `allowedExperimentalApis`; today that is
+  `effect/protobuf`, `effect/encoding/Zip` and `effect/encoding/Xml` for mta.
 - Effect DevTools runs only from the unpublished dev entry,
   `apps/cli/scripts/dev.ts` (`bun run dev:devtools -- <args>`). It and
   `src/bin.ts` both run `src/Main.ts`, the one composition root, and a test

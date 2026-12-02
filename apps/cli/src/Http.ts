@@ -5,13 +5,15 @@
 import * as Context from "effect/Context"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Headers from "effect/http/Headers"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientError from "effect/http/HttpClientError"
-import type * as HttpClientRequest from "effect/http/HttpClientRequest"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as UrlParams from "effect/http/UrlParams"
 import * as Layer from "effect/Layer"
+import * as Metric from "effect/Metric"
 import * as Option from "effect/Option"
 import * as Ref from "effect/Ref"
 import * as Result from "effect/Result"
@@ -98,13 +100,57 @@ const withIdleBody = (idle: Duration.Duration) =>
     })
   )
 
+/** Requests ntk sent, each attempt once, by method, host, and status or error type. */
+const requestCount = Metric.counter("ntk_http_requests", {
+  description: "HTTP requests ntk sent, retries included",
+  incremental: true
+})
+
+/** Time from sending a request to its response headers, or to its failure, by method and host. */
+const requestDuration = Metric.timer("ntk_http_request_duration", {
+  description: "Time to an HTTP response's headers"
+})
+
+// OpenTelemetry's names for the attributes.
+const withMetrics = (client: HttpClient.HttpClient): HttpClient.HttpClient =>
+  HttpClient.transform(client, (effect, request) => {
+    const target = {
+      "http.request.method": request.method,
+      "server.address": Option.match(HttpClientRequest.toUrl(request), {
+        onNone: () => "unknown",
+        onSome: (url) => url.host
+      })
+    }
+    return effect.pipe(
+      Effect.trackDuration(Metric.withAttributes(requestDuration, target)),
+      Effect.onExit((exit) =>
+        Metric.update(
+          Metric.withAttributes(requestCount, {
+            ...target,
+            ...(Exit.isSuccess(exit)
+              ? { "http.response.status_code": String(exit.value.status) }
+              : {
+                  "error.type": Option.match(Exit.findErrorOption(exit), {
+                    onNone: () => "interrupted",
+                    onSome: (error) => error.reason._tag
+                  })
+                })
+          }),
+          1
+        )
+      )
+    )
+  })
+
 /**
  * The provided HttpClient under the CLI's `Policy`. Each attempt gets 30 s to
  * answer. Transient failures (network, 408, 429, 5xx) are retried twice, so at
  * most three requests go out, after a jittered exponential backoff from 250 ms
  * that waits as long as a `Retry-After` of up to 60 s asks. All of it fits in
- * 2 minutes, and a body that sends nothing for 30 s fails. The libraries never
- * retry or time out on their own.
+ * 2 minutes, and a body that sends nothing for 30 s fails. Each attempt
+ * updates `requestCount` and `requestDuration`, which go out over OTLP when
+ * `OTEL_METRICS_EXPORTER` asks for them. The libraries never retry, time out
+ * or record metrics on their own.
  */
 export const live = Layer.effect(
   HttpClient.HttpClient,
@@ -117,6 +163,7 @@ export const live = Layer.effect(
     const idle = yield* Policy.BodyIdleTimeout
     return client.pipe(
       HttpClient.timeout(attempt),
+      withMetrics,
       failTransientResponses,
       HttpClient.retryTransient({
         retryOn: "errors-only",

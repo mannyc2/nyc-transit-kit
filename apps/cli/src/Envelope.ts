@@ -5,7 +5,7 @@
 import * as Schema from "effect/Schema"
 
 /** Changes whenever the envelope or an error code changes; the package version moves on its own. */
-export const schemaVersion = "0.3.0"
+export const schemaVersion = "0.4.0"
 
 export const ApiFamily = Schema.Literals(["socrata", "mta", "nyc-open-data", "nyc-dot", "cli"])
 export type ApiFamily = typeof ApiFamily.Type
@@ -21,6 +21,8 @@ export type Meta = typeof Meta.Type
 export const ErrorCode = Schema.Literals([
   "socrata-error",
   "dataset-not-found",
+  "feed-not-found",
+  "table-not-found",
   "http-status",
   "network-error",
   "invalid-url",
