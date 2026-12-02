@@ -301,7 +301,8 @@ describe("API reference", () => {
   })
 
   it("teaches names the public modules export", { timeout: 30_000 }, async () => {
-    const imports = await publicImports()
+    // A .json export, such as the CLI's envelope schema, is data and exports no names.
+    const imports = (await publicImports()).filter((entry) => !entry.path.endsWith(".json"))
     expect(Object.keys(documentedExports).toSorted()).toEqual(
       imports.map((entry) => entry.path).toSorted()
     )

@@ -44,6 +44,12 @@
       "consumers": ["github"]
     },
     {
+      "id": "github-envelope-schema",
+      "path": "apps/cli/schema/envelope.schema.json",
+      "format": "file",
+      "consumers": ["github"]
+    },
+    {
       "id": "github-cli-tarball",
       "path": ".release/artifacts/nyc-transit-kit-cli-0.3.0.tgz",
       "format": "tarball",

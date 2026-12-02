@@ -13,7 +13,8 @@ bunx ntk mta elevator-escalator --feed elevator-escalator-current --json
 
 - `--json` writes exactly one envelope, `{ ok, data | error, meta }`, to stdout,
   `--help` included. Readable output is not a contract. The envelope's JSON
-  Schema is
+  Schema ships in this package as `@nyc-transit-kit/cli/envelope.schema.json`
+  and with each GitHub release as `envelope.schema.json`; its source is
   [`apps/cli/schema/envelope.schema.json`](https://github.com/mannyc2/nyc-transit-kit/blob/main/apps/cli/schema/envelope.schema.json).
 - `--dry-run` prints the requests a command would send, with the token
   redacted. It sends nothing and writes nothing.

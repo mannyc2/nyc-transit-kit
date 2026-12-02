@@ -92,7 +92,10 @@ paths, `.env` files, or private artifacts.
 
 The CLI npm package runs on Bun: its `ntk` and `nyc-transit` bins are
 `src/bin.ts`, which starts with a Bun shebang. The compiled `dist/ntk` binary is
-the no-runtime executable artifact for GitHub Releases.
+the no-runtime executable artifact for GitHub Releases. Each release also
+carries `ntk-release-manifest.json`, the package tarballs, and
+`envelope.schema.json`, the `--json` envelope as JSON Schema; the CLI package
+exports the same file as `@nyc-transit-kit/cli/envelope.schema.json`.
 
 ## ts-release
 

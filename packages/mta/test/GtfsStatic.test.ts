@@ -1,7 +1,9 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as TestHttpClient from "@nyc-transit-kit/soda3/testing/TestHttpClient"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
+import * as Tracer from "effect/Tracer"
 import * as GtfsStatic from "../src/GtfsStatic"
 import * as Samples from "../src/testing/Samples"
 import * as TestMta from "../src/testing/TestMta"
@@ -86,4 +88,22 @@ describe("stream", () => {
       expect(error.reason._tag).toBe("StatusCodeError")
     }).pipe(Effect.provide(bucket))
   )
+})
+
+it.effect("stream's span holds the download and ends once the bytes are read", () => {
+  const spans: Array<Tracer.NativeSpan> = []
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = new Tracer.NativeSpan(options)
+      spans.push(span)
+      return span
+    }
+  })
+  return Effect.gen(function* () {
+    yield* Stream.runDrain(GtfsStatic.stream(statenIsland))
+    const span = spans.find((candidate) => candidate.name === "GtfsStatic.stream")
+    expect(span?.status._tag).toBe("Ended")
+    const client = spans.find((candidate) => candidate.kind === "client")
+    expect(Option.getOrUndefined(client?.parent ?? Option.none())).toBe(span)
+  }).pipe(Effect.provide(bucket), Effect.withTracer(tracer))
 })

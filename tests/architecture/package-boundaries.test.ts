@@ -99,8 +99,9 @@ describe("public modules", () => {
         }
       }
       // index.ts re-exports each public module under its own name, and nothing else. It
-      // re-exports no kit, so importing the package root pulls in no test code.
-      const modules = exported.filter((key) => !kits.includes(key))
+      // re-exports no kit, so importing the package root pulls in no test code. A .json
+      // export, such as the CLI's envelope schema, is data and is not re-exported.
+      const modules = exported.filter((key) => !kits.includes(key) && !key.endsWith(".json"))
       const index = await Bun.file(join(workspace.path, "src", "index.ts")).text()
       const lines = index.split("\n").filter((line) => line.trim() !== "")
       const barrel = lines.map((line) => line.match(/^export \* as (\w+) from "\.\/(\w+)"$/))

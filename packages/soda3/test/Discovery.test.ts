@@ -1,5 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Tracer from "effect/Tracer"
 import * as Discovery from "../src/Discovery"
 import { SocrataDatasetId, SocrataDomain } from "../src/Socrata"
 import * as Samples from "../src/testing/Samples"
@@ -92,3 +94,30 @@ it.effect("columns zips Discovery's parallel column arrays", () =>
     })
   }).pipe(Effect.provide(catalog))
 )
+
+it.effect("spans name the domain, and metadata the dataset too", () => {
+  const spans: Array<Tracer.NativeSpan> = []
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = new Tracer.NativeSpan(options)
+      spans.push(span)
+      return span
+    }
+  })
+  const named = (name: string) => spans.find((span) => span.name === name)
+  return Effect.gen(function* () {
+    yield* Discovery.metadata({ domain, datasetId })
+    expect(Object.fromEntries(named("Discovery.metadata")?.attributes ?? [])).toEqual({
+      "socrata.domain": "data.cityofnewyork.us",
+      "socrata.dataset_id": "i4gi-tjb9"
+    })
+    const search = named("Discovery.search")
+    expect(Object.fromEntries(search?.attributes ?? [])).toEqual({
+      "socrata.domain": "data.cityofnewyork.us"
+    })
+    // metadata searches, and the search sends the request.
+    expect(Option.getOrUndefined(search?.parent ?? Option.none())).toBe(named("Discovery.metadata"))
+    const client = spans.find((span) => span.kind === "client")
+    expect(Option.getOrUndefined(client?.parent ?? Option.none())).toBe(search)
+  }).pipe(Effect.provide(catalog), Effect.withTracer(tracer))
+})

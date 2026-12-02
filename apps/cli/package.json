@@ -12,11 +12,13 @@
     ".": "./src/index.ts",
     "./Cli": "./src/Cli.ts",
     "./Envelope": "./src/Envelope.ts",
+    "./envelope.schema.json": "./schema/envelope.schema.json",
     "./ReleaseManifest": "./src/ReleaseManifest.ts"
   },
   "types": "./src/index.ts",
   "files": [
     "README.md",
+    "schema",
     "src"
   ],
   "dependencies": {
