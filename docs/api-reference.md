@@ -381,8 +381,14 @@ export const readEnvelope = Schema.decodeUnknownEffect(Schema.fromJsonString(Env
 
 The same contract as JSON Schema (draft 2020-12), for tools outside Effect, is
 [`apps/cli/schema/envelope.schema.json`](../apps/cli/schema/envelope.schema.json).
-It is generated from `Envelope` by `bun run apps/cli/scripts/schema.ts`, and a
-test fails when the two differ.
+It ships in the package as `@nyc-transit-kit/cli/envelope.schema.json` and with
+each GitHub release as `envelope.schema.json`. It is generated from `Envelope`
+by `bun run apps/cli/scripts/schema.ts`, and a test fails when the two differ.
+
+```ts
+// Under Bun or Node, from the installed CLI package.
+import schema from "@nyc-transit-kit/cli/envelope.schema.json" with { type: "json" }
+```
 
 ### `@nyc-transit-kit/cli/ReleaseManifest`
 

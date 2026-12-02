@@ -73,7 +73,9 @@ apps can depend on without inheriting anyone's product pipeline.
 - `schemaVersion` changes whenever the envelope or an error code changes; the
   package version moves on its own. `apps/cli/schema/envelope.schema.json` is
   the envelope as JSON Schema, generated from `Envelope`, and a test fails when
-  they differ.
+  they differ. It ships in the CLI package as
+  `@nyc-transit-kit/cli/envelope.schema.json` and with each GitHub release as
+  `envelope.schema.json`.
 - Error codes are a closed table, `ErrorCode` in `apps/cli/src/Envelope.ts`: an
   envelope with any other code fails to decode. A new error type does not
   compile until `apps/cli/src/Output.ts` gives it a code.
