@@ -1,7 +1,7 @@
 # nyc-transit-kit SPEC
 
 The decisions that stand until someone reverses them here, one line each. The
-code and its tests hold the detail. Last updated 2026-11-01 for 0.3.0.
+code and its tests hold the detail. Last updated 2026-12-01, after 0.3.0.
 
 ## Mission
 
@@ -66,25 +66,44 @@ apps can depend on without inheriting anyone's product pipeline.
 
 - One binary, `ntk`, on `effect/cli`. No hand-rolled argv parsing.
 - `--json` writes exactly one envelope to stdout, `--help` included. Readable
-  output is not a contract.
+  output is not a contract. Logs go to stderr, so stdout holds nothing else.
+- A command that dies, which is a bug in ntk, still writes one envelope: the
+  `internal-error` code, with the defect logged to stderr. The run exits 0 on
+  success and 1 on any failure.
 - `schemaVersion` changes whenever the envelope or an error code changes; the
-  package version moves on its own.
-- Error codes are a closed table in `apps/cli/src/Output.ts`. A new error type
-  does not compile until it has a code.
-- Files are streamed into a new `.ntk-*` directory beside each destination,
-  then renamed over it, keeping the old file's mode; a manifest goes last, after
-  the old one is removed. A failure while streaming touches no destination. A
-  failure while renaming can leave some files new and no manifest, never an old
-  manifest beside new data. Only a killed run leaves a `.ntk-*` directory behind.
+  package version moves on its own. `apps/cli/schema/envelope.schema.json` is
+  the envelope as JSON Schema, generated from `Envelope`, and a test fails when
+  they differ.
+- Error codes are a closed table, `ErrorCode` in `apps/cli/src/Envelope.ts`: an
+  envelope with any other code fails to decode. A new error type does not
+  compile until `apps/cli/src/Output.ts` gives it a code.
+- Files are streamed into a new `.ntk-*` directory beside each destination, one
+  per run, then renamed over it, keeping the old file's mode; a manifest goes
+  last, after the old one is removed. A failure while streaming touches no
+  destination. A failure while renaming can leave some files new and no
+  manifest, never an old manifest beside new data.
+- SIGINT and SIGTERM interrupt the run, which ends as a failed one does, its
+  staging directories removed, except that it exits 130 and writes no
+  envelope, `--json` or not. Only a killed run leaves a `.ntk-*` directory
+  behind.
 - `--dry-run` swaps in an HttpClient that records and a FileSystem that writes
   nothing. The same command code runs; tokens print as `<redacted>`.
+- Secrets never reach an envelope, a log line, a span or a `--dry-run` listing.
+  soda3 adds `x-app-token` to `Headers.CurrentRedactedNames` around its own
+  requests and the CLI adds it for the whole run, since a printed header redacts
+  by the names of the fiber that prints it. Bus Time's key is a `Redacted` URL
+  parameter, and a capture manifest's URL hides userinfo and `key`.
 - The CLI retries a transient failure (network, timeout, 408, 429, 5xx) twice,
   so a call sends at most three requests. A `Retry-After` of up to 60 s is
   honoured; a longer one fails the run at once with the provider's answer. Each
   attempt gets 30 s to answer and a whole call 2 minutes, and a response body
   that sends nothing for 30 s fails the run. The settings are
   `apps/cli/src/Policy.ts`. It sends no trace headers to providers.
-- The CLI is the only reader of `SOCRATA_APP_TOKEN`.
+- The CLI is the only reader of `SOCRATA_APP_TOKEN`. It reads the standard
+  `OTEL_*` variables too, and exports traces, metrics and logs over OTLP only
+  when they ask for it.
+- Every command, flag and environment variable is in `docs/api-reference.md`;
+  a test walks the command tree with `CommandSpec` and fails on any it lacks.
 
 ## Packages and release
 
@@ -116,9 +135,12 @@ apps can depend on without inheriting anyone's product pipeline.
   answers with Socrata's real 403; for `export.json`, `export.geojson` and
   paging with `orderingSpecifier: "discard"`, with SODA3's real 406 and 400.
 - Test kits ship in the package they fake, under `testing/`, as Effect ships
-  `effect/testing`. A kit is `@stability unstable`, never imports a test
-  runner, and states what it copies from its provider as `conformance` rules.
-  Nothing outside `testing/` imports a kit.
+  `effect/testing`: `soda3/testing/TestHttpClient`, `TestSoda3` and `Samples`,
+  `mta/testing/TestMta` and `Samples`, and `nyc-open-data/testing/Samples`. A
+  kit is `@stability unstable`, never imports a test runner, and states what it
+  copies from its provider as `conformance` rules, which the nightly workflow
+  also runs against the live providers. Nothing outside `testing/` imports a
+  kit.
 - Tests run the real component. The CLI test drives `Cli.run` with test Stdio,
   Console, environment and HTTP.
 - Each fix gets a mutation check: undo it and watch a test fail.
@@ -159,8 +181,9 @@ users either way. None happens without a yes.
 - The hand-written SoQL builder became `effect/sql` Statement fragments. Its
   `:name` placeholders asked SODA3 to bind parameters it binds only in
   parameterized views; values are now SoQL literals.
-- `bun test` became `@effect/vitest`, `answeringFetch` became `HttpTest.layer`,
-  and the retry test that slept through real backoff moves `TestClock` instead.
+- `bun test` became `@effect/vitest`, `answeringFetch` became `HttpTest.layer`
+  (since retired; see below), and the retry test that slept through real
+  backoff moves `TestClock` instead.
 - Kebab-case modules (`soql.ts`, `gtfs-realtime.ts`) became PascalCase
   namespaces (`Soql`, `GtfsRealtime`), and prefixed names lost their prefix:
   `soqlEq` is `Soql.eq`, `decodeFeedMessage` is `GtfsRealtime.decode`.
@@ -180,3 +203,21 @@ users either way. None happens without a yes.
 - Package-level retry and timeout options (`retryTimes` and the like) are gone.
   Callers compose them.
 - `ntk mta gtfs-rt decode` now prints every entity; it used to repeat `probe`.
+
+## Reversed since 0.3.0
+
+- `@nyc-transit-kit/fixtures` retired into each package's `testing/` subpath,
+  as Effect ships `effect/testing`, so each fake sits beside the client it
+  copies. `HttpTest` became `TestHttpClient`, with a fault queue, and each fake
+  states its rules as `conformance`.
+- Libraries peer `effect` at `~4.1.7`, not `^4.0.6`: they use modules Effect
+  tags unstable, which a minor release may break.
+- Downloads stage in a per-run `.ntk-*` directory instead of `<path>.partial`,
+  so two runs never share a file and the manifest is published last.
+- The undocumented `--wizard` and `--completions` flags are gone; completions
+  are `ntk completions --shell`.
+- A dying command writes an `internal-error` envelope instead of a log line on
+  stdout. `schemaVersion` went to `0.3.0` with it, with the closed `ErrorCode`
+  and `issues`.
+- `@effect/language-service` gave way to `@effect/tsgo` with TypeScript 7, and
+  Oxlint reports the Effect diagnostics.

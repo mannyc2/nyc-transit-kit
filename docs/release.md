@@ -1,16 +1,20 @@
 # Release
 
-Versions 0.1.0 through 0.2.0 are published to npm under
+Versions 0.1.0 through 0.3.0 are published to npm under
 `@nyc-transit-kit/*`. The package release version is separate from the CLI
 envelope version exposed as `schemaVersion`.
 
-0.3.0 is prepared but not published. It moves to Effect 4.1.7 stable with
-`effect` as a peer dependency, moves the CLI to `apps/cli`, and raises
-`schemaVersion` to `0.2.0`. It publishes four packages: `soda3`, `mta`,
-`nyc-open-data` and `cli`. `@nyc-transit-kit/compat`,
-`@nyc-transit-kit/contracts` and `@nyc-transit-kit/nyc-dot` left the workspace;
-their 0.2.0 versions stay installable on npm until someone decides to deprecate
-them. Migration notes are in `docs/getting-started.md`.
+0.3.0 moved to Effect 4.0.6 stable with `effect` as a peer dependency, moved
+the CLI to `apps/cli`, and raised `schemaVersion` to `0.2.0`. It published
+five packages: `soda3`, `mta`, `nyc-open-data`, `fixtures` and `cli`.
+`@nyc-transit-kit/compat`, `@nyc-transit-kit/contracts` and
+`@nyc-transit-kit/nyc-dot` left the workspace; their 0.2.0 versions stay
+installable on npm until someone decides to deprecate them. Migration notes are
+in `docs/getting-started.md`.
+
+The next release moves to Effect 4.1.7, peered at `~4.1.7`, and raises
+`schemaVersion` to `0.3.0`. It publishes four packages: `soda3`, `mta`,
+`nyc-open-data` and `cli`.
 
 `@nyc-transit-kit/fixtures` is retired too: its samples and test client moved
 to the `testing/` subpaths of `soda3`, `mta` and `nyc-open-data`. Its 0.3.0

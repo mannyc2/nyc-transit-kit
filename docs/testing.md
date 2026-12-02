@@ -29,9 +29,9 @@ the repository-wide checks.
   with no feed behind it with the HTTP 200 XML the MTA really sends.
 - **Every fake states its rules.** A kit's `conformance` holds the provider's
   behaviour the fake copies, as Effects keyed by rule name. The kit's own tests
-  run every rule against the fake; a canary can run the same rules against the
-  live provider. When a rule fails live, capture the samples again and fix the
-  fake in the same change.
+  run every rule against the fake, and the nightly workflow runs them against
+  the live providers (`scripts/conformance-live.ts`). When a rule fails live,
+  capture the samples again and fix the fake in the same change.
 - **Test the real component.** `TestHttpClient.layer` replaces only the
   transport; the client code under test is the code that ships. The CLI test
   runs the real `Cli.run` with `Stdio.layerTest`, `TestConsole`, a
@@ -68,6 +68,33 @@ Kits compose by handler: a test that reaches both providers provides
 A kit imports only `effect`, its own package and the kits of the packages below
 it. It never imports a test runner, and no module outside `testing/` imports a
 kit; `tests/architecture` checks both.
+
+## Capturing a sample
+
+A sample is what a provider sent, never what it should send.
+
+1. Send the request the code sends. `--dry-run` prints it, token redacted:
+
+   ```sh
+   ntk --dry-run --json nyc-dot dataset query --name traffic-speeds --select "* LIMIT 2"
+   curl -s https://data.cityofnewyork.us/api/v3/views/i4gi-tjb9/query.json \
+     -H "X-App-Token: $SOCRATA_APP_TOKEN" -H "Content-Type: application/json" \
+     -d '{"query": "SELECT * LIMIT 2"}'
+   ```
+
+2. Cut it down to the fewest rows that still show each shape the code meets,
+   such as a row with a cell left out or a `null` attribution. Keep every field
+   of the rows you keep, and change no value. Cut a GTFS-realtime feed down by
+   decoding it, keeping the header and a few entities, and encoding it again
+   with `gtfs-realtime-bindings`.
+3. Add it to the `src/testing/Samples.ts` of the package that owns the
+   provider, with a comment that names the request and the date: "SODA3,
+   captured 2026-11-01". Bytes go in as base64, as in `mta/testing/Samples`.
+   Name it in that package's section of the
+   [API reference](api-reference.md#test-kits).
+4. If the answer taught you something about the provider, such as a refusal,
+   record it in the [official API map](official-api-map.md), dated, and give
+   the fake a `conformance` rule for it.
 
 ## Testing code that uses the kit
 

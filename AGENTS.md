@@ -45,8 +45,24 @@ transit data. The standing decisions are in `SPEC.md`; read it first.
   Internal dependencies are literal release versions.
 - `@effect/tsgo` is root-only tooling. `bun install` runs `effect-tsgo patch --oxlint`,
   which patches TypeScript 7 (editor and `tsc`) and Oxlint (the Effect rules in
-  `.oxlintrc.json`). Bump `@effect/tsgo`, `typescript`, `oxlint` and
-  `oxlint-tsgolint` together, to versions the `@effect/tsgo` release supports.
+  `.oxlintrc.json`). `check:lint` runs Oxlint type-aware and fails on warnings;
+  `check:consumers` compiles the published sources with TypeScript 5.9, the
+  oldest Effect supports. Bump `@effect/tsgo`, `typescript`, `oxlint` and
+  `oxlint-tsgolint` together, to versions the `@effect/tsgo` release supports,
+  and mirror the pins in `tests/architecture/helpers.ts`.
+- Each workspace may import only the unstable Effect modules listed for it in
+  `allowedUnstableModules` (`tests/architecture/helpers.ts`); the editor and
+  Oxlint read `allowedUnstableApis` in `tsconfig.json`. Add a new one to both,
+  listing it only for the workspace that needs it. Experimental modules never
+  go in a published package.
+- Effect DevTools runs only from the unpublished dev entry,
+  `apps/cli/scripts/dev.ts` (`bun run dev:devtools -- <args>`). It and
+  `src/bin.ts` both run `src/Main.ts`, the one composition root, and a test
+  keeps DevTools out of `dist/ntk` and every published module.
+- When the `--json` envelope changes, bump `schemaVersion` and run
+  `bun run apps/cli/scripts/schema.ts`. A new command, flag or environment
+  variable gets its line in `docs/api-reference.md`; `tests/docs` fails until
+  it does.
 - `tools/release` is a standalone package with its own lockfile, so the release
   runner can stay on the Effect beta that `ts-release` 0.0.7 needs. Keep it out
   of the workspace until `ts-release` is upgraded.

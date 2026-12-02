@@ -23,7 +23,7 @@ Install only the provider packages you use. Each module is a namespace:
 | 0.1.0 / 0.1.1 | 4.0.0-beta.83 | exact dependency |
 | 0.1.2 / 0.1.3 / 0.1.4 | 4.0.0-beta.92 | exact dependency |
 | 0.2.0 | 4.0.0-beta.92 | exact dependency |
-| 0.3.0 | ~4.1.7 | peer dependency; the CLI pins 4.1.7 |
+| 0.3.0 | ^4.0.6 | peer dependency; the CLI pins 4.0.6 |
 
 Your compiler checks the kit's source with your settings, so the published
 modules are type-checked under TypeScript 7 and under TypeScript 5.9 (the
@@ -250,9 +250,11 @@ a command would send, with the token redacted, and sends none of them. The
 
 ## Migrating 0.2.x To 0.3.0
 
-0.3.0 moves to Effect 4.1.7 stable, gives each provider one package, and makes
+0.3.0 moves to Effect 4.0.6 stable, gives each provider one package, and makes
 every module a namespace. The CLI keeps its 0.2 commands and adds
-`ntk mta elevator-escalator`; its JSON `schemaVersion` is now `0.2.0`.
+`ntk mta elevator-escalator`; its JSON `schemaVersion` went to `0.2.0`. Since
+then the kit has moved to Effect 4.1.7, peered at `~4.1.7`, and
+`schemaVersion` to `0.3.0`, which added the `internal-error` code.
 
 Packages:
 
@@ -332,7 +334,7 @@ Fixtures and the CLI. `@nyc-transit-kit/fixtures` has since been retired; see
 | stubbing `fetch` in tests | `HttpTest.layer(handler)` or `HttpTest.soda3(handler)` |
 | `CliEnvelope` and the rest of `contracts/cli` | `Envelope.Envelope`, `Envelope.Meta`, `Envelope.ErrorDetail`, `Envelope.ApiFamily` from `@nyc-transit-kit/cli/Envelope` |
 | `CliReleaseManifest`, `CliReleaseArtifact` | `ReleaseManifest.ReleaseManifest`, `ReleaseManifest.Artifact` |
-| `schemaVersion` `0.1.0`, `releaseVersion` | `Envelope.schemaVersion` is `0.2.0`; the release version is the package version |
+| `schemaVersion` `0.1.0`, `releaseVersion` | `Envelope.schemaVersion`: `0.2.0` in 0.3.0, `0.3.0` since; the release version is the package version |
 | `packageName` exports | removed |
 | CLI `SOCRATA_APP_TOKEN` optional | required for `socrata query`, `export`, `range-probe` and the `dataset query` and `export` commands |
 | CLI `--format json`, `--format geojson` | refused as `invalid-option` before any request, since SODA3 answered both with a 406; `--format csv`, the default, still works |
