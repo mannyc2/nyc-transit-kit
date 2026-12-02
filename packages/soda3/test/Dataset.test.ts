@@ -1,10 +1,12 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as Struct from "effect/Struct"
+import * as Tracer from "effect/Tracer"
 // The NYC DOT rows belong to nyc-open-data, which depends on soda3, so they are reached by path.
 import * as NycOpenData from "../../nyc-open-data/src/testing/Samples"
 import * as Dataset from "../src/Dataset"
@@ -105,3 +107,35 @@ it.effect("exportBytes asks for the CSV export and passes the body along", () =>
     expect(request?.body).toEqual({ query: "SELECT * LIMIT 2" })
   }).pipe(Effect.provide(soda3({}, () => new Response(NycOpenData.trafficSpeedCsv))))
 )
+
+it.effect("query, stream and exportBytes each span the client call they make", () => {
+  const spans: Array<Tracer.NativeSpan> = []
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = new Tracer.NativeSpan(options)
+      spans.push(span)
+      return span
+    }
+  })
+  const named = (name: string) => spans.find((span) => span.name === name)
+  return Effect.gen(function* () {
+    yield* Dataset.query(speeds)
+    yield* Stream.runDrain(Dataset.stream(speeds))
+    yield* Stream.runDrain(Dataset.exportBytes(speeds))
+    for (const [outer, inner] of [
+      ["Dataset.query", "Soda3Client.query"],
+      ["Dataset.stream", "Soda3Client.streamRows"],
+      ["Dataset.exportBytes", "Soda3Client.export"]
+    ] as const) {
+      const parent = named(inner)?.parent ?? Option.none()
+      expect(Option.getOrUndefined(parent), inner).toBe(named(outer))
+      // A stream's span ends when the stream does.
+      expect(named(outer)?.status._tag, outer).toBe("Ended")
+    }
+  }).pipe(
+    Effect.provide(
+      soda3({ datasets: { "i4gi-tjb9": rows } }, () => new Response(NycOpenData.trafficSpeedCsv))
+    ),
+    Effect.withTracer(tracer)
+  )
+})
