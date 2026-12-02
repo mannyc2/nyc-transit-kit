@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/@effect/tsgo/oxlint-schema.json",
   "extends": ["./node_modules/@effect/tsgo/oxlint-presets/recommended.json"],
-  "ignorePatterns": ["tools/release/**", "dist/**", ".repos/**", ".release/**"],
+  "ignorePatterns": ["dist/**", ".repos/**", ".release/**", ".alchemy/**"],
   "rules": {
     "effecttsgo/any-unknown-in-error-context": "error",
     "effecttsgo/unsafe-effect-type-assertion": "error",

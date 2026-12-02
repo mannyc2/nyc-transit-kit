@@ -116,11 +116,12 @@ apps can depend on without inheriting anyone's product pipeline.
 - Packed manifests contain no `workspace:`, `catalog:`, `file:` or local paths.
   Internal dependencies are literal release versions.
 - The CLI's npm bin is `src/bin.ts`, run by Bun through its shebang.
-- Releases go through the reviewed `release.yml` run with npm trusted
-  publishing, never on a bare tag push.
-- The release runner lives in `tools/release` with its own lockfile.
-  `ts-release` 0.0.7 is built on an Effect beta and crashes when mixed with
-  4.1.7. Moving to `ts-release` 0.4, which peers Effect 4.0, retires it.
+- Releases go through `release.yml` with npm trusted publishing, never on a
+  bare tag push. It deploys the Alchemy stack in `alchemy.run.ts`: each package
+  published after its dependencies, then the GitHub release, then its assets.
+  Every step can repeat, so a release that stopped partway is finished by
+  running it again. `alchemy.repo.ts` keeps the repository settings the release
+  depends on, and the owner deploys it by hand.
 
 ## Testing
 
@@ -223,3 +224,10 @@ users either way. None happens without a yes.
   and `issues`.
 - `@effect/language-service` gave way to `@effect/tsgo` with TypeScript 7, and
   Oxlint reports the Effect diagnostics.
+
+## Reversed since 0.4.0, not yet released
+
+- `ts-release`, its separate `tools/release` package and `release.config.json`
+  gave way to the Alchemy stack in `alchemy.run.ts`, on the Effect the workspace
+  pins. A release that stopped partway is finished by running the workflow
+  again, not recovered by hand, and release notes moved to `release-notes/`.

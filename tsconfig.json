@@ -46,6 +46,8 @@
     ]
   },
   "include": [
+    "alchemy.run.ts",
+    "alchemy.repo.ts",
     "apps/*/src",
     "apps/*/scripts",
     "apps/*/test",

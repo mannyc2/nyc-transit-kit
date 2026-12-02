@@ -63,9 +63,11 @@ transit data. The standing decisions are in `SPEC.md`; read it first.
   `bun run apps/cli/scripts/schema.ts`. A new command, flag or environment
   variable gets its line in `docs/api-reference.md`; `tests/docs` fails until
   it does.
-- `tools/release` is a standalone package with its own lockfile, so the release
-  runner can stay on the Effect beta that `ts-release` 0.0.7 needs. Keep it out
-  of the workspace until `ts-release` is upgraded.
+- Releases are the Alchemy stack in `alchemy.run.ts`, deployed only by
+  `release.yml`; `alchemy.repo.ts` holds the repository settings, deployed by
+  hand. `alchemy` and `@alchemy.run/github` are betas: pin both exactly, to the
+  same version, and upgrade them together. Run Alchemy through the root scripts,
+  which turn its telemetry off. A version bump adds `release-notes/v<version>.md`.
 
 ## Verify Before Handing Off
 

@@ -25,3 +25,7 @@ jobs:
       - run: bun --bun vitest run apps/cli/test/bin.test.ts
       - run: bun run release:prepare:npm
       - run: bun run check:npm-stage
+      # Fails when the version's release-notes file is missing.
+      - run: bun run release:plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
