@@ -1,6 +1,6 @@
 # Release
 
-Versions 0.1.0 through 0.4.0 are published to npm under
+Versions 0.1.0 through 0.5.0 are published to npm under
 `@nyc-transit-kit/*`. A version publishes when its version bump merges to
 `main`; the `release` environment has no approval gate. The package release
 version is separate from the CLI envelope version exposed as `schemaVersion`.
@@ -28,6 +28,11 @@ deprecate it there, logged in as an owner:
 npm deprecate @nyc-transit-kit/fixtures \
   "Retired: use the testing/ subpaths of @nyc-transit-kit/soda3, mta and nyc-open-data"
 ```
+
+0.5.0 decodes GTFS-realtime with `effect/protobuf` in place of
+`gtfs-realtime-bindings`, which changes the published `FeedMessage` type, and
+raised `schemaVersion` to `0.4.0`. It publishes the same four packages, and is
+the first release made by the Alchemy stack.
 
 Releases run through `.github/workflows/release.yml`, which deploys the
 Alchemy stack in `alchemy.run.ts`, with npm trusted publishing. Publication must
