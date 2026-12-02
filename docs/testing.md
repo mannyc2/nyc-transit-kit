@@ -162,10 +162,16 @@ for (const [name, rule] of Object.entries(rules)) {
 `tests/architecture` guards SODA3-only access, the apps and packages layout,
 the package layering, PascalCase modules and their subpath exports, the test
 kits' imports and stability, the design guide's lint table, service key names,
-the release policy and the coverage scripts. `tests/docs` checks that every export path is documented, that the
-documented names exist, that every TypeScript block in the READMEs and `docs/`
-compiles against the current code, and that every environment variable the CLI
-reads is documented.
+the release policy and the coverage scripts. `tests/docs` checks that every
+export path is documented, that the documented names exist, that every
+TypeScript block in the READMEs and `docs/` compiles against the current code,
+that every environment variable the CLI reads is documented, and that the
+Effect version the docs name is the one installed. It also walks `Cli.command`
+with `CommandSpec` and fails on any command, flag or environment variable the
+[API reference](api-reference.md#cli) leaves out or gets wrong. The `--json`
+envelope ships as JSON Schema in `apps/cli/schema/envelope.schema.json`;
+`apps/cli/test/Envelope.test.ts` fails when it no longer matches `Envelope`,
+and `bun run apps/cli/scripts/schema.ts` writes it again.
 
 ## Effect tooling
 

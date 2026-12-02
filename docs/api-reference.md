@@ -360,6 +360,7 @@ The app. Its modules let you drive the CLI from code and read what it prints.
 | --- | --- |
 | `run(args)` | One CLI run as an Effect. It needs an `HttpClient`, Bun's platform services and a `Digest`; the binary provides `FetchHttpClient.layer`, `BunServices.layer`, `BunCrypto.layerDigest` and its opt-in OpenTelemetry export. |
 | `command` | The `effect/cli` command tree. |
+| `builtIns` | The built-in global flags `run` accepts: `--help`, `--version` and `--log-level`. Pass them with `command` to `CommandSpec.resolve` (`effect/cli/CommandSpec`) to list every command and flag. |
 
 ### `@nyc-transit-kit/cli/Envelope`
 
@@ -378,6 +379,11 @@ import * as Schema from "effect/Schema"
 export const readEnvelope = Schema.decodeUnknownEffect(Schema.fromJsonString(Envelope.Envelope))
 ```
 
+The same contract as JSON Schema (draft 2020-12), for tools outside Effect, is
+[`apps/cli/schema/envelope.schema.json`](../apps/cli/schema/envelope.schema.json).
+It is generated from `Envelope` by `bun run apps/cli/scripts/schema.ts`, and a
+test fails when the two differ.
+
 ### `@nyc-transit-kit/cli/ReleaseManifest`
 
 | Export | What it does |
@@ -392,22 +398,41 @@ The root re-exports `Cli`, `Envelope` and `ReleaseManifest` as namespaces.
 ## CLI
 
 ```text
-ntk socrata query --domain <domain> --dataset <id> --select <soql>
-ntk socrata export --domain <domain> --dataset <id> --output <file>
-ntk socrata range-probe --domain <domain> --dataset <id> --range-end <n>
+ntk socrata query --domain <domain> --dataset <id> --select <soql> [--app-token <token>]
+ntk socrata export --domain <domain> --dataset <id> --output <file> [--format csv] [--app-token <token>]
+ntk socrata range-probe --domain <domain> --dataset <id> --range-end <n> [--format csv] [--app-token <token>]
 ntk catalog search --domain <domain> --query <text> [--limit <n>]
 
 ntk nyc-open-data catalog search --query <text> [--limit <n>]
-ntk nyc-open-data dataset list | info | query | export   --dataset <id>
-ntk nyc-dot dataset list | info | query | export         --name <dataset>
-ntk mta open-data dataset list | info | query | export   --dataset <id>
+ntk nyc-open-data dataset list
+ntk nyc-open-data dataset info --dataset <id>
+ntk nyc-open-data dataset query --dataset <id> --select <soql> [--app-token <token>]
+ntk nyc-open-data dataset export --dataset <id> --output <file> [--format csv] [--app-token <token>]
 
-ntk mta gtfs-static list | probe | fetch       --feed <name> [--url <mirror>] [--output <file>]
-ntk mta gtfs-rt list | probe | decode | capture --feed <name> [--url <mirror>] [--output <file> --manifest-output <file>]
+ntk nyc-dot dataset list
+ntk nyc-dot dataset info --name <dataset>
+ntk nyc-dot dataset query --name <dataset> --select <soql> [--app-token <token>]
+ntk nyc-dot dataset export --name <dataset> --output <file> [--format csv] [--app-token <token>]
+
+ntk mta open-data dataset list
+ntk mta open-data dataset info --dataset <id>
+ntk mta open-data dataset query --dataset <id> --select <soql> [--app-token <token>]
+ntk mta open-data dataset export --dataset <id> --output <file> [--format csv] [--app-token <token>]
+
+ntk mta gtfs-static list
+ntk mta gtfs-static probe --feed <name> [--url <mirror>]
+ntk mta gtfs-static fetch --feed <name> --output <file> [--url <mirror>]
+ntk mta gtfs-rt list
+ntk mta gtfs-rt probe --feed <name> [--url <mirror>]
+ntk mta gtfs-rt decode --feed <name> [--url <mirror>]
+ntk mta gtfs-rt capture --feed <name> --output <file> --manifest-output <file> [--url <mirror>]
 ntk mta elevator-escalator --feed <name>
 
 ntk completions --shell <bash|zsh|fish>
 ```
+
+Flags in brackets may be left out. `tests/docs/api-reference.test.ts` checks
+these lines and the tables below against the command tree.
 
 `query`, `export` and `range-probe` take `--app-token`, which defaults to
 `SOCRATA_APP_TOKEN`. `--select` is required and takes a full SoQL query, or

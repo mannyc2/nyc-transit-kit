@@ -8,6 +8,7 @@ import {
 } from "@nyc-transit-kit/soda3/Socrata"
 import * as Soda3Client from "@nyc-transit-kit/soda3/Soda3Client"
 import * as Config from "effect/Config"
+import * as Context from "effect/Context"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Effect from "effect/Effect"
@@ -44,8 +45,15 @@ export const formatFlag = Flag.Literals("format", ["csv"]).pipe(
 export const outputFlag = (description: string) =>
   Flag.String("output").pipe(Flag.withDescription(description))
 
+/**
+ * The environment variable behind a flag's `Flag.withFallbackConfig`. Parsing
+ * ignores it; `CommandSpec.resolve` reports it, so the docs test can check it.
+ */
+export const EnvVar = Context.Service<never, string>("@nyc-transit-kit/cli/commands/Shared/EnvVar")
+
 export const appTokenFlag = Flag.Redacted("app-token").pipe(
   Flag.withFallbackConfig(Config.Redacted("SOCRATA_APP_TOKEN")),
+  Flag.annotate(EnvVar, "SOCRATA_APP_TOKEN"),
   Flag.withDescription(
     "Socrata app token; defaults to SOCRATA_APP_TOKEN. SODA3 rejects query and export without one."
   )

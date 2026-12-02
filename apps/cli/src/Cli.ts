@@ -39,8 +39,12 @@ const dryRunFlag = GlobalFlag.Setting("dry-run")({
   )
 })
 
-// The defaults also hold --wizard and --completions, which ntk never documented.
-const builtIns = [GlobalFlag.Help, GlobalFlag.Version, GlobalFlag.LogLevel]
+/**
+ * The built-in global flags `run` accepts: `--help`, `--version` and
+ * `--log-level`, without effect/cli's `--wizard` and `--completions`, which ntk
+ * never documented. Pass them to `CommandSpec.resolve` along with `command`.
+ */
+export const builtIns = [GlobalFlag.Help, GlobalFlag.Version, GlobalFlag.LogLevel]
 
 const completionsCommand = Command.make(
   "completions",

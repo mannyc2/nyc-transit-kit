@@ -2,6 +2,11 @@ import { mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
+import * as Context from "effect/Context"
+import * as CommandSpec from "effect/cli/CommandSpec"
+import * as Option from "effect/Option"
+import { builtIns, command } from "../../apps/cli/src/Cli"
+import { EnvVar } from "../../apps/cli/src/commands/Shared"
 import { ErrorCode } from "../../apps/cli/src/Envelope"
 import { readManifest, rootPath, workspaces } from "../architecture/helpers"
 
@@ -71,6 +76,47 @@ const cliEnvironmentVariables = async () => {
     }
   }
   return [...variables]
+}
+
+/** `ntk` and every command beneath it, as `effect/cli` resolves them for `Cli.run`. */
+const commandSpecs = (
+  path: ReadonlyArray<string> = [command.name]
+): ReadonlyArray<CommandSpec.Spec> =>
+  Option.match(CommandSpec.resolve(command, path, { builtIns }), {
+    onNone: () => [],
+    onSome: (spec) => [
+      spec,
+      ...spec.subcommands.flatMap((subcommand) => commandSpecs([...path, subcommand.name]))
+    ]
+  })
+
+/** The first cell of each row of the table under `header`. */
+const firstColumn = (text: string, header: string) =>
+  (text.slice(text.indexOf(header)).split("\n\n")[0] ?? "")
+    .split("\n")
+    .slice(2)
+    .map((row) => row.split("|")[1] ?? "")
+
+/** Each flag as typed, `--json` or `-h`, and whether it sits in `[...]`, as optional flags do. */
+const typedFlags = (text: string) =>
+  new Map(
+    Array.from(
+      text.matchAll(/(\[)?(?<![\w-])(--?[a-z][a-z0-9-]*)/g),
+      ([, bracket, flag]) => [flag ?? "", bracket !== undefined] as const
+    )
+  )
+
+/** The usage lines of the CLI section, keyed by command: `ntk socrata query --domain ...`. */
+const usageLines = (reference: string) => {
+  const block = reference.slice(reference.indexOf("## CLI")).match(/```text\n([\s\S]*?)```/)
+  const lines = (block?.[1] ?? "").split("\n").filter((line) => line.startsWith("ntk "))
+  return new Map(
+    lines.map((line) => {
+      const words = line.split(/\s+/)
+      const end = words.findIndex((word) => !/^[a-z][a-z0-9-]*$/.test(word))
+      return [(end === -1 ? words : words.slice(0, end)).join(" "), typedFlags(line)] as const
+    })
+  )
 }
 
 /** What each public module must export: the names the docs teach. */
@@ -180,7 +226,7 @@ const documentedExports: Readonly<Record<string, ReadonlyArray<string>>> = {
     "trafficSpeedCsv"
   ],
   "@nyc-transit-kit/cli": ["Cli", "Envelope", "ReleaseManifest"],
-  "@nyc-transit-kit/cli/Cli": ["run", "command"],
+  "@nyc-transit-kit/cli/Cli": ["run", "command", "builtIns"],
   "@nyc-transit-kit/cli/Envelope": ["Envelope", "ErrorCode", "Issue", "ApiFamily", "schemaVersion"],
   "@nyc-transit-kit/cli/ReleaseManifest": ["ReleaseManifest", "Artifact"]
 }
@@ -289,16 +335,68 @@ describe("API reference", () => {
     expect(missing).toEqual([])
   })
 
+  it("documents every command, flag and environment variable", async () => {
+    const reference = await read("docs/api-reference.md")
+    const usage = usageLines(reference)
+    const globals = typedFlags(firstColumn(reference, "| Global flag | Effect |").join(" "))
+    const variables = firstColumn(reference, "| Environment variable | Read by |").join(" ")
+    const specs = commandSpecs()
+    // One usage line per command that runs, and none for a command ntk does not have.
+    expect([...usage.keys()].toSorted()).toEqual(
+      specs
+        .filter((spec) => spec.subcommands.length === 0)
+        .map((spec) => spec.path.join(" "))
+        .toSorted()
+    )
+
+    const problems = new Set<string>()
+    const globalFlags = new Set<string>()
+    for (const spec of specs) {
+      const name = spec.path.join(" ")
+      const line = usage.get(name)
+      const local = new Set<string>()
+      for (const flag of spec.flags) {
+        const long = `--${flag.name}`
+        if (flag.scope._tag === "Global") {
+          for (const typed of [long, ...flag.aliases.map((alias) => `-${alias}`)]) {
+            globalFlags.add(typed)
+            if (!globals.has(typed)) problems.add(`the Global flag table lacks ${typed}`)
+          }
+        } else {
+          local.add(long)
+          // A flag with a default or an environment variable to fall back on can be left out.
+          const optional = !flag.required || flag.fallbacks.length > 0
+          const bracketed = line?.get(long)
+          if (bracketed === undefined) {
+            problems.add(`${name}: its usage line lacks ${long}`)
+          } else if (bracketed !== optional) {
+            problems.add(`${name}: ${long} is ${optional ? "optional" : "required"}`)
+          }
+        }
+        if (flag.fallbacks.some((fallback) => fallback._tag === "Config")) {
+          const variable = Context.getOption(flag.annotations, EnvVar)
+          if (Option.isNone(variable)) {
+            problems.add(`${name}: ${long} falls back to Config with no EnvVar annotation`)
+          } else if (!variables.includes(variable.value)) {
+            problems.add(`the Environment variable table lacks ${variable.value}`)
+          }
+        }
+      }
+      for (const typed of line?.keys() ?? []) {
+        if (!local.has(typed)) problems.add(`${name}: its usage line names ${typed}`)
+      }
+    }
+    for (const typed of globals.keys()) {
+      if (!globalFlags.has(typed)) problems.add(`the Global flag table lists ${typed}`)
+    }
+    expect([...problems]).toEqual([])
+  })
+
   it("lists exactly the error codes the envelope allows", async () => {
     const reference = await read("docs/api-reference.md")
-    const table =
-      reference.slice(reference.indexOf("| Error code | Cause |")).split("\n\n")[0] ?? ""
-    const documented = table
-      .split("\n")
-      .slice(2)
-      .flatMap((row) =>
-        Array.from((row.split("|")[1] ?? "").matchAll(/`([a-z-]+)`/g), (match) => match[1] ?? "")
-      )
+    const documented = firstColumn(reference, "| Error code | Cause |").flatMap((cell) =>
+      Array.from(cell.matchAll(/`([a-z-]+)`/g), (match) => match[1] ?? "")
+    )
     expect(documented.toSorted()).toEqual(ErrorCode.literals.toSorted())
   })
 

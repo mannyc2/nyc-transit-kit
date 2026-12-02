@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "ok": { "type": "boolean", "enum": [true] },
+        "data": {},
+        "meta": {
+          "type": "object",
+          "properties": {
+            "apiFamily": {
+              "type": "string",
+              "enum": ["socrata", "mta", "nyc-open-data", "nyc-dot", "cli"]
+            },
+            "generatedAt": { "type": "string" },
+            "schemaVersion": { "type": "string", "enum": ["0.3.0"] }
+          },
+          "required": ["apiFamily", "generatedAt", "schemaVersion"],
+          "additionalProperties": true
+        }
+      },
+      "required": ["ok", "data", "meta"],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "ok": { "type": "boolean", "enum": [false] },
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "socrata-error",
+                "dataset-not-found",
+                "http-status",
+                "network-error",
+                "invalid-url",
+                "request-encode-error",
+                "response-decode-error",
+                "empty-response",
+                "unexpected-response",
+                "not-gtfs-realtime",
+                "file-error",
+                "missing-option",
+                "missing-argument",
+                "invalid-option",
+                "unknown-option",
+                "duplicate-option",
+                "unexpected-argument",
+                "unknown-command",
+                "missing-command",
+                "command-failed",
+                "internal-error"
+              ]
+            },
+            "message": { "type": "string" },
+            "issues": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": { "path": { "type": "string" }, "message": { "type": "string" } },
+                "required": ["path", "message"],
+                "additionalProperties": true
+              }
+            }
+          },
+          "required": ["code", "message"],
+          "additionalProperties": true
+        },
+        "meta": {
+          "type": "object",
+          "properties": {
+            "apiFamily": {
+              "type": "string",
+              "enum": ["socrata", "mta", "nyc-open-data", "nyc-dot", "cli"]
+            },
+            "generatedAt": { "type": "string" },
+            "schemaVersion": { "type": "string", "enum": ["0.3.0"] }
+          },
+          "required": ["apiFamily", "generatedAt", "schemaVersion"],
+          "additionalProperties": true
+        }
+      },
+      "required": ["ok", "error", "meta"],
+      "additionalProperties": true
+    }
+  ]
+}
