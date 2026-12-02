@@ -25,6 +25,7 @@ Install only the provider packages you use. Each module is a namespace:
 | 0.2.0 | 4.0.0-beta.92 | exact dependency |
 | 0.3.0 | ^4.0.6 | peer dependency; the CLI pins 4.0.6 |
 | 0.4.0 | ~4.1.7 | peer dependency; the CLI pins 4.1.7 |
+| 0.5.0 | ~4.1.7 | peer dependency; the CLI pins 4.1.7 |
 
 Your compiler checks the kit's source with your settings, so the published
 modules are type-checked under TypeScript 7 and under TypeScript 5.9 (the
@@ -248,6 +249,39 @@ bunx ntk mta elevator-escalator --feed elevator-escalator-current --json
 `--json` writes exactly one envelope to stdout. `--dry-run` prints the requests
 a command would send, with the token redacted, and sends none of them. The
 [API reference](api-reference.md#cli) lists every command and error code.
+
+## Migrating 0.4.x To 0.5.0
+
+0.5.0 decodes GTFS-realtime with `effect/protobuf` and names a missing feed.
+It stays on Effect 4.1.7.
+
+- **GTFS-realtime.** `FeedMessage` follows gtfs-realtime.proto, not
+  `gtfs-realtime-bindings`: fields take the proto's names, such as
+  `trip_update` and `gtfs_realtime_version`, 64-bit integers such as
+  `timestamp` are bigints, and enums are their numbers. `toJson` and
+  `summarize` return what they did. `gtfs-realtime-bindings` is no longer
+  installed with `mta`. NYCT's subway extensions read with `nyctFeedHeader`,
+  `nyctTripDescriptor` and `nyctStopTimeUpdate`.
+- **Missing feeds.** A URL with no feed behind it fails with `FeedNotFound`,
+  which `GtfsRealtime`, `GtfsStatic` and `ElevatorEscalator` export. 0.4.0
+  failed with `GtfsRealtimeDecodeError` for a GTFS-realtime path and a 403
+  `StatusCodeError` for a static zip.
+- **Experimental modules.** `mta` uses `effect/protobuf`,
+  `effect/encoding/Zip` and `effect/encoding/Xml`, which Effect tags
+  experimental. The `~4.1.7` peer range keeps them from changing under you.
+- **New.** `GtfsStatic.download` makes conditional requests (`If-None-Match`,
+  or `Range` with `If-Match`), and `GtfsStatic.table` reads one table as the
+  zip arrives. `Dataset.exportRecords` and `Dataset.exportRows` read a CSV
+  export. `Discovery.metadata` lookups that run together share one search.
+- **CLI.**
+    - The `--json` envelope's `schemaVersion` is `0.4.0`, adding the
+      `feed-not-found` and `table-not-found` codes.
+    - `gtfs-static fetch` adds `outcome` and `etag` to its data, and `bytes` is
+      `null` when the zip is unchanged. With `--if-none-match` it downloads
+      nothing while the zip is current, and a download that broke off resumes.
+    - New: `ntk mcp`, `ntk mta gtfs-static table`, `ntk mta gtfs-rt probe-all`
+      and `ntk cache clear`. `dataset info` keeps Discovery's answer for an
+      hour; `--refresh` asks again.
 
 ## Migrating 0.3.x To 0.4.0
 

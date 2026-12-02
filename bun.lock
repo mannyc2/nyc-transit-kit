@@ -23,7 +23,7 @@
     },
     "apps/cli": {
       "name": "@nyc-transit-kit/cli",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "bin": {
         "ntk": "./src/bin.ts",
         "nyc-transit": "./src/bin.ts",
@@ -38,7 +38,7 @@
     },
     "packages/mta": {
       "name": "@nyc-transit-kit/mta",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
         "@nyc-transit-kit/soda3": "0.4.0",
       },
@@ -52,7 +52,7 @@
     },
     "packages/nyc-open-data": {
       "name": "@nyc-transit-kit/nyc-open-data",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
         "@nyc-transit-kit/soda3": "0.4.0",
       },
@@ -65,7 +65,7 @@
     },
     "packages/soda3": {
       "name": "@nyc-transit-kit/soda3",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "devDependencies": {
         "effect": "catalog:",
       },

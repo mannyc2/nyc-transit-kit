@@ -1,7 +1,7 @@
 # nyc-transit-kit SPEC
 
 The decisions that stand until someone reverses them here, one line each. The
-code and its tests hold the detail. Last updated 2026-12-01, for 0.4.0.
+code and its tests hold the detail. Last updated 2026-12-02, for 0.5.0.
 
 ## Mission
 
@@ -248,7 +248,7 @@ users either way. None happens without a yes.
 - `@effect/language-service` gave way to `@effect/tsgo` with TypeScript 7, and
   Oxlint reports the Effect diagnostics.
 
-## Reversed since 0.4.0, not yet released
+## Reversed in 0.5.0
 
 - `ts-release`, its separate `tools/release` package and `release.config.json`
   gave way to the Alchemy stack in `alchemy.run.ts`, on the Effect the workspace
