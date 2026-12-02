@@ -39,7 +39,7 @@ The curated scope the kit aims at:
 3. NYC Open Data: transit and transportation datasets that DOT or the MTA do
    not already own.
 
-0.3.0 curates far less than that: the MTA catalog itself and three DOT
+The kit curates far less than that: the MTA catalog itself and three DOT
 datasets. Generic access reaches the rest. The coverage check reports the gap
 as `missingIds`. Counts are never kept by hand in docs.
 

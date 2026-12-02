@@ -1,6 +1,6 @@
 {
   "name": "@nyc-transit-kit/cli",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -23,9 +23,9 @@
   ],
   "dependencies": {
     "@effect/platform-bun": "catalog:",
-    "@nyc-transit-kit/mta": "0.3.0",
-    "@nyc-transit-kit/nyc-open-data": "0.3.0",
-    "@nyc-transit-kit/soda3": "0.3.0",
+    "@nyc-transit-kit/mta": "0.4.0",
+    "@nyc-transit-kit/nyc-open-data": "0.4.0",
+    "@nyc-transit-kit/soda3": "0.4.0",
     "effect": "catalog:"
   },
   "publishConfig": {

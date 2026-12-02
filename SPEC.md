@@ -1,7 +1,7 @@
 # nyc-transit-kit SPEC
 
 The decisions that stand until someone reverses them here, one line each. The
-code and its tests hold the detail. Last updated 2026-12-01, after 0.3.0.
+code and its tests hold the detail. Last updated 2026-12-01, for 0.4.0.
 
 ## Mission
 
@@ -206,7 +206,7 @@ users either way. None happens without a yes.
   Callers compose them.
 - `ntk mta gtfs-rt decode` now prints every entity; it used to repeat `probe`.
 
-## Reversed since 0.3.0
+## Reversed in 0.4.0
 
 - `@nyc-transit-kit/fixtures` retired into each package's `testing/` subpath,
   as Effect ships `effect/testing`, so each fake sits beside the client it

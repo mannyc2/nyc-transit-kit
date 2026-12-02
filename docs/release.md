@@ -1,8 +1,9 @@
 # Release
 
-Versions 0.1.0 through 0.3.0 are published to npm under
-`@nyc-transit-kit/*`. The package release version is separate from the CLI
-envelope version exposed as `schemaVersion`.
+Versions 0.1.0 through 0.4.0 are published to npm under
+`@nyc-transit-kit/*`. A version publishes when its version bump merges to
+`main`; the `release` environment has no approval gate. The package release
+version is separate from the CLI envelope version exposed as `schemaVersion`.
 
 0.3.0 moved to Effect 4.0.6 stable with `effect` as a peer dependency, moved
 the CLI to `apps/cli`, and raised `schemaVersion` to `0.2.0`. It published
@@ -12,14 +13,16 @@ five packages: `soda3`, `mta`, `nyc-open-data`, `fixtures` and `cli`.
 installable on npm until someone decides to deprecate them. Migration notes are
 in `docs/getting-started.md`.
 
-The next release moves to Effect 4.1.7, peered at `~4.1.7`, and raises
-`schemaVersion` to `0.3.0`. It publishes four packages: `soda3`, `mta`,
-`nyc-open-data` and `cli`.
+0.4.0 moved to Effect 4.1.7, peered at `~4.1.7`, and raised `schemaVersion`
+to `0.3.0`. It published four packages: `soda3`, `mta`, `nyc-open-data` and
+`cli`. A fresh install of the 0.3.0 CLI crashed: its `@effect/platform-bun`
+(4.0.6 in 0.3.0) ranges `@effect/platform-node-shared`, while 4.1.7 pins it
+exactly. `check:npm-stage` now installs every staged package fresh.
 
 `@nyc-transit-kit/fixtures` is retired too: its samples and test client moved
-to the `testing/` subpaths of `soda3`, `mta` and `nyc-open-data`. Its 0.3.0
-and earlier versions stay on npm. Deprecating it there is a follow-up for the
-release that ships those subpaths; once that release is on npm, run:
+to the `testing/` subpaths of `soda3`, `mta` and `nyc-open-data`, which 0.4.0
+ships. Its 0.3.0 and earlier versions stay on npm. Once 0.4.0 is on npm,
+deprecate it there, logged in as an owner:
 
 ```sh
 npm deprecate @nyc-transit-kit/fixtures \
@@ -280,13 +283,22 @@ npm view @nyc-transit-kit/soda3 version
 npm view @nyc-transit-kit/mta version
 npm view @nyc-transit-kit/nyc-open-data version
 npm view @nyc-transit-kit/cli version
-gh release view v0.3.0 --repo mannyc2/nyc-transit-kit
+gh release view v0.4.0 --repo mannyc2/nyc-transit-kit
 ```
 
 Download the GitHub binary artifact and run `ntk --version --json`; it should
 report the release version, schema version, source commit, and build target.
 
 ## Partial Release Recovery
+
+npm takes minutes to show a fresh publish. On 2026-11-02 the 0.3.0 run went
+red although all five publishes had succeeded: `ts-release` checked for
+`@nyc-transit-kit/cli@0.3.0` seconds after publishing it, and the workflow's
+recheck gave up after about three minutes, while `mta` took about eight and a
+half to appear. The recheck now waits up to fifteen minutes. Before acting on a
+red run, download its `release-execution-evidence` artifact:
+`.release/evidence/evidence.json` records each operation's exit code and
+output.
 
 The `Release` workflow intentionally fails when it detects a partial remote
 state, for example when every npm package for a version is published but the
@@ -299,14 +311,14 @@ First verify the remote state explicitly:
 for package in soda3 mta nyc-open-data cli; do
   npm view "@nyc-transit-kit/${package}" version
 done
-gh release view v0.3.0 --repo mannyc2/nyc-transit-kit
+gh release view v0.4.0 --repo mannyc2/nyc-transit-kit
 ```
 
 If npm reports the configured version for every package and `gh release view`
 reports a draft release, publish it with:
 
 ```sh
-gh release edit v0.3.0 --repo mannyc2/nyc-transit-kit --draft=false
+gh release edit v0.4.0 --repo mannyc2/nyc-transit-kit --draft=false
 ```
 
 If npm reports the configured version for every package and `gh release view`
@@ -320,16 +332,17 @@ bun install
 bun run check
 bun run build:cli
 bun run release:prepare:npm
-bun -e 'const config = await Bun.file("release.config.json").json(); await Bun.write("/tmp/nyc-transit-kit-v0.3.0-notes.md", `${config.identity.notes}\n`)'
-gh release create v0.3.0 \
+bun -e 'const config = await Bun.file("release.config.json").json(); await Bun.write("/tmp/nyc-transit-kit-v0.4.0-notes.md", `${config.identity.notes}\n`)'
+gh release create v0.4.0 \
   --repo mannyc2/nyc-transit-kit \
-  --title "v0.3.0" \
-  --notes-file /tmp/nyc-transit-kit-v0.3.0-notes.md \
+  --title "v0.4.0" \
+  --notes-file /tmp/nyc-transit-kit-v0.4.0-notes.md \
   dist/ntk \
   dist/ntk-release-manifest.json \
+  apps/cli/schema/envelope.schema.json \
   .release/artifacts/*.tgz
 ```
 
-After recovery, rerun `gh release view v0.3.0 --repo mannyc2/nyc-transit-kit`.
+After recovery, rerun `gh release view v0.4.0 --repo mannyc2/nyc-transit-kit`.
 The next `Release` workflow run should then stop at the remote-state check
 instead of attempting another publish.

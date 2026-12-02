@@ -24,6 +24,7 @@ Install only the provider packages you use. Each module is a namespace:
 | 0.1.2 / 0.1.3 / 0.1.4 | 4.0.0-beta.92 | exact dependency |
 | 0.2.0 | 4.0.0-beta.92 | exact dependency |
 | 0.3.0 | ^4.0.6 | peer dependency; the CLI pins 4.0.6 |
+| 0.4.0 | ~4.1.7 | peer dependency; the CLI pins 4.1.7 |
 
 Your compiler checks the kit's source with your settings, so the published
 modules are type-checked under TypeScript 7 and under TypeScript 5.9 (the
@@ -248,13 +249,39 @@ bunx ntk mta elevator-escalator --feed elevator-escalator-current --json
 a command would send, with the token redacted, and sends none of them. The
 [API reference](api-reference.md#cli) lists every command and error code.
 
+## Migrating 0.3.x To 0.4.0
+
+0.4.0 moves to Effect 4.1.7 and retires `@nyc-transit-kit/fixtures`.
+
+- **Effect.** Install `effect` 4.1.x. The libraries peer `~4.1.7`, not
+  `^4.0.6`, because they use modules Effect tags unstable, which a minor
+  release may break. The CLI pins 4.1.7 itself. The 0.3.0 CLI crashed when
+  installed fresh; 0.4.0 does not.
+- **Test kits.** `@nyc-transit-kit/fixtures` is gone; see
+  [Moving off fixtures](#moving-off-fixtures).
+- **Decoding.**
+    - Blank numeric cells in the NYC DOT rows and in `Soda3Client.countRows`
+      fail to decode instead of reading as 0.
+    - `NycDot.TrafficVolumeRow`'s `segmentid` is a string, as in
+      `BusLaneRow`, so ids keep their leading zeros.
+    - `SocrataDomain` takes DNS names only and refuses IP addresses.
+    - `Soql.compile` refuses a `Literal` that carries binds, since SoQL has no
+      bind parameters.
+- **CLI.**
+    - The `--json` envelope's `schemaVersion` is `0.3.0`. A command that dies
+      writes an `internal-error` envelope, `error.code` comes from a closed
+      table, and decode errors list `issues` as `{ path, message }` with JSON
+      Pointer paths.
+    - `--wizard` and `--completions` are gone; use
+      `ntk completions --shell <bash|zsh|fish>`.
+    - Downloads stage in a `.ntk-*` directory beside the destination, not in
+      `<path>.partial`.
+
 ## Migrating 0.2.x To 0.3.0
 
 0.3.0 moves to Effect 4.0.6 stable, gives each provider one package, and makes
 every module a namespace. The CLI keeps its 0.2 commands and adds
-`ntk mta elevator-escalator`; its JSON `schemaVersion` went to `0.2.0`. Since
-then the kit has moved to Effect 4.1.7, peered at `~4.1.7`, and
-`schemaVersion` to `0.3.0`, which added the `internal-error` code.
+`ntk mta elevator-escalator`; its JSON `schemaVersion` went to `0.2.0`.
 
 Packages:
 
