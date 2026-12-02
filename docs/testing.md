@@ -86,7 +86,7 @@ A sample is what a provider sent, never what it should send.
    such as a row with a cell left out or a `null` attribution. Keep every field
    of the rows you keep, and change no value. Cut a GTFS-realtime feed down by
    decoding it, keeping the header and a few entities, and encoding it again
-   with `gtfs-realtime-bindings`.
+   with `ProtobufMessage.encode` from `effect/protobuf`.
 3. Add it to the `src/testing/Samples.ts` of the package that owns the
    provider, with a comment that names the request and the date: "SODA3,
    captured 2026-11-01". Bytes go in as base64, as in `mta/testing/Samples`.

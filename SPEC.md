@@ -46,6 +46,10 @@ apps can depend on without inheriting anyone's product pipeline.
   next minor release because the libraries use modules Effect tags
   `@stability unstable`, such as `effect/http`, and a minor release may break
   them.
+- Effect tags `effect/protobuf`, `effect/encoding/Zip` and `effect/encoding/Xml`
+  experimental, which allows a breaking change in any release, a patch
+  included. mta uses all three, the one published workspace allowed to, and
+  still peers `~4.1.7`; `tests/architecture` lists them per workspace.
 - The installed `node_modules/effect` is the API authority: its `AGENTS.md` and
   declarations, not a vendored checkout or memory of the betas.
 - Libraries require `HttpClient` and choose no transport, retry or timeout.
@@ -84,6 +88,12 @@ apps can depend on without inheriting anyone's product pipeline.
   last, after the old one is removed. A failure while streaming touches no
   destination. A failure while renaming can leave some files new and no
   manifest, never an old manifest beside new data.
+- A GTFS static zip that S3 sent with an ETag is parked when its download
+  fails, as `.<file>.ntk-partial-<ETag>` beside the destination. The next
+  `fetch` to that file claims it by renaming it into its own staging
+  directory, so two runs never share one, and asks for the rest with `Range`
+  and `If-Match`; S3 answers 412 if the zip changed, and the run downloads it
+  whole. A finished `fetch` removes every parked file of its destination.
 - SIGINT and SIGTERM interrupt the run, which ends as a failed one does, its
   staging directories removed, except that it exits 130 and writes no
   envelope, `--json` or not. Only a killed run leaves a `.ntk-*` directory
@@ -104,6 +114,17 @@ apps can depend on without inheriting anyone's product pipeline.
 - The CLI is the only reader of `SOCRATA_APP_TOKEN`. It reads the standard
   `OTEL_*` variables too, and exports traces, metrics and logs over OTLP only
   when they ask for it.
+- `dataset info` keeps Discovery's answer for an hour in `effect/persistence`
+  under `$XDG_CACHE_HOME/ntk`. A cache that fails is a miss, never a failed
+  run. No other command caches.
+- `ntk mcp` serves read commands as MCP tools over stdio with `effect/ai`'s
+  `McpServer`, in the same binary. A tool's result is its command's `--json`
+  data and a failure its `ErrorDetail`, so the error codes are the same table.
+  It offers SODA3 query only with an app token, and every tool caps its rows.
+- `gtfs-rt probe-all` decodes on two Bun workers over `effect/rpc`, the bytes
+  moved, not copied. The worker is a second build entrypoint beside `bin.ts`.
+- The CLI's HTTP client counts and times each attempt (`ntk_http_requests`,
+  `ntk_http_request_duration`) with OpenTelemetry's attribute names.
 - Every command, flag and environment variable is in `docs/api-reference.md`;
   a test walks the command tree with `CommandSpec` and fails on any it lacks.
 
@@ -137,6 +158,8 @@ apps can depend on without inheriting anyone's product pipeline.
 - A fake refuses what the provider refuses. Without a token, `TestSoda3`
   answers with Socrata's real 403; for `export.json`, `export.geojson` and
   paging with `orderingSpecifier: "discard"`, with SODA3's real 406 and 400.
+  `TestMta` answers a static zip's conditional and ranged `GET` as S3 does,
+  with S3's real 412 and 416.
 - Test kits ship in the package they fake, under `testing/`, as Effect ships
   `effect/testing`: `soda3/testing/TestHttpClient`, `TestSoda3` and `Samples`,
   `mta/testing/TestMta` and `Samples`, and `nyc-open-data/testing/Samples`. A
@@ -231,3 +254,18 @@ users either way. None happens without a yes.
   gave way to the Alchemy stack in `alchemy.run.ts`, on the Effect the workspace
   pins. A release that stopped partway is finished by running the workflow
   again, not recovered by hand, and release notes moved to `release-notes/`.
+- `gtfs-realtime-bindings` became `effect/protobuf`, decoding with descriptors
+  generated from the vendored `.proto` files
+  (`scripts/generate-gtfs-realtime-descriptor.ts`). `FeedMessage` takes the
+  proto's names, bigints and numeric enums; `toJson` and `summarize` are
+  unchanged, and 66 packages left the lockfile. This changes a published
+  type, so the release that carries it is a minor one.
+- mta may use experimental Effect modules: `effect/protobuf`,
+  `effect/encoding/Zip` and `effect/encoding/Xml`. Experimental modules had
+  been kept out of every published package.
+- Parked partial downloads return for GTFS static zips, named by ETag and
+  claimed into a per-run staging directory, so the 0.4.0 rule that two runs
+  never share a file holds.
+- A missing MTA feed fails with `FeedNotFound`, not `GtfsRealtimeDecodeError`
+  or a 403 `StatusCodeError`. `schemaVersion` went to `0.4.0` with
+  `feed-not-found` and `table-not-found`.

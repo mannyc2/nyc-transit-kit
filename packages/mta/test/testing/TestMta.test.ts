@@ -69,7 +69,15 @@ describe("conformance", () => {
   const rules = TestMta.conformance()
 
   for (const [name, rule] of Object.entries(rules)) {
-    it.effect(name, () => rule.pipe(Effect.provide(TestMta.layer())))
+    it.effect(name, () =>
+      rule.pipe(
+        Effect.provide(
+          TestMta.layer({
+            gtfsStatic: { lirr: { headers: Samples.lirrHeadHeaders, bytes: Samples.lirrZip } }
+          })
+        )
+      )
+    )
   }
 
   it.effect(

@@ -2,6 +2,7 @@ import * as BunCrypto from "@effect/platform-bun/BunCrypto"
 import * as BunServices from "@effect/platform-bun/BunServices"
 import { describe, expect, it } from "@effect/vitest"
 import * as GtfsRealtime from "@nyc-transit-kit/mta/GtfsRealtime"
+import * as GtfsStatic from "@nyc-transit-kit/mta/GtfsStatic"
 import * as MtaSamples from "@nyc-transit-kit/mta/testing/Samples"
 import * as TestMta from "@nyc-transit-kit/mta/testing/TestMta"
 import * as NycOpenDataSamples from "@nyc-transit-kit/nyc-open-data/testing/Samples"
@@ -14,15 +15,19 @@ import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Base64Url from "effect/encoding/Base64Url"
 import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
+import * as Metric from "effect/Metric"
 import * as Path from "effect/Path"
 import * as Random from "effect/Random"
 import * as Ref from "effect/Ref"
+import * as Runtime from "effect/Runtime"
 import * as Schema from "effect/Schema"
 import * as Sink from "effect/Sink"
 import * as Stdio from "effect/Stdio"
+import * as Stream from "effect/Stream"
 import * as TestClock from "effect/testing/TestClock"
 import * as TestConsole from "effect/testing/TestConsole"
 import * as BuildInfo from "../src/BuildInfo"
@@ -41,14 +46,19 @@ interface Ran {
 const decoder = new TextDecoder()
 
 /**
- * One run of the real CLI. The test owns stdout, the Console, the environment
- * and the network; files and everything else are Bun's.
+ * One run of the real CLI. The test owns stdin, stdout, the Console, the
+ * environment and the network; files and everything else are Bun's.
  */
-const ntk = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
+const ntk = (
+  args: ReadonlyArray<string>,
+  env: Readonly<Record<string, string>> = {},
+  stdin: Stream.Stream<Uint8Array> = Stream.empty
+) =>
   Effect.gen(function* () {
     const stdout = yield* Ref.make("")
     const stdio = Stdio.layerTest({
       args: Effect.succeed(args),
+      stdin,
       stdout: () =>
         // biome-ignore lint/suspicious/useIterableCallbackReturn: Sink.forEach runs the Effect each chunk returns.
         Sink.forEach((chunk: string | Uint8Array) =>
@@ -58,7 +68,11 @@ const ntk = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> 
           )
         )
     })
-    const exit = yield* Effect.exit(Effect.provide(Cli.run(args), stdio))
+    // In its own fiber: `ntk mcp` ends by interrupting the fiber that started it.
+    const exit = yield* Effect.provide(Cli.run(args), stdio).pipe(
+      Effect.forkChild,
+      Effect.flatMap(Fiber.await)
+    )
     const ran: Ran = {
       exit,
       stdout: yield* Ref.get(stdout),
@@ -636,6 +650,58 @@ describe("MTA realtime", () => {
     }).pipe(Effect.provide(world(sirFeed)))
   )
 
+  // Live: the workers start and close on real time, which the TestClock would hold still.
+  it.live("probe-all decodes on worker threads and shows each feed's own error", () =>
+    Effect.gen(function* () {
+      const ran = yield* ntk([
+        "--json",
+        "mta",
+        "gtfs-rt",
+        "probe-all",
+        "--feed",
+        "staten-island-railway",
+        "--feed",
+        "alerts-lirr",
+        "--feed",
+        "subway-ace"
+      ])
+      expect(dataOf(yield* envelope(ran))).toEqual({
+        feeds: [
+          {
+            feed: "staten-island-railway",
+            url: sirUrl,
+            bytes: MtaSamples.statenIslandRailwayFeed.byteLength,
+            gtfsRealtimeVersion: "1.0",
+            incrementality: "FULL_DATASET",
+            timestamp: expect.any(Number),
+            entities: 3,
+            tripUpdates: 2,
+            vehicles: 1,
+            alerts: 0
+          },
+          expect.objectContaining({ feed: "alerts-lirr", alerts: 1, tripUpdates: 0 }),
+          {
+            feed: "subway-ace",
+            url: GtfsRealtime.feeds["subway-ace"].url,
+            error: { code: "not-gtfs-realtime", message: expect.any(String) }
+          }
+        ]
+      })
+    }).pipe(
+      Effect.provide(
+        world(
+          TestMta.layer({
+            gtfsRealtime: {
+              "staten-island-railway": MtaSamples.statenIslandRailwayFeed,
+              "alerts-lirr": MtaSamples.lirrAlertsFeed,
+              "subway-ace": new TextEncoder().encode("not a feed")
+            }
+          })
+        )
+      )
+    )
+  )
+
   it.effect("--url fetches a mirror instead of the feed's own URL", () =>
     Effect.gen(function* () {
       yield* ntk([
@@ -724,7 +790,383 @@ describe("MTA realtime", () => {
   )
 })
 
+const lirr = ["--feed", "lirr"]
+const lirrEtag = MtaSamples.lirrHeadHeaders.etag
+/** The MTA's static bucket, serving the cut-down LIRR zip. */
+const lirrBucket = () =>
+  TestMta.layer({
+    gtfsStatic: { lirr: { headers: MtaSamples.lirrHeadHeaders, bytes: MtaSamples.lirrZip } }
+  })
+const parkedName = (etag: string) => `.lirr.zip.ntk-partial-${Base64Url.encode(etag)}`
+/** The first `count` bytes of the LIRR zip with its ETag, then a reset connection. */
+const breaksAfter = (count: number, etag: string = lirrEtag): TestHttpClient.Fault => ({
+  _tag: "Respond",
+  response: new Response(
+    // An error in `start` would drop the queued bytes; in `pull` it comes once they are read.
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(MtaSamples.lirrZip.slice(0, count))
+      },
+      pull(controller) {
+        controller.error(new TypeError("connection reset"))
+      }
+    }),
+    { headers: { etag } }
+  )
+})
+
+describe("MTA static", () => {
+  it.effect("fetch downloads the zip and reports its ETag", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = yield* fs.makeTempDirectoryScoped()
+      const output = path.join(directory, "lirr.zip")
+      const ran = yield* ntk(["--json", "mta", "gtfs-static", "fetch", ...lirr, "--output", output])
+      expect(dataOf(yield* envelope(ran))).toEqual({
+        feed: "lirr",
+        url: GtfsStatic.feeds.lirr.url,
+        path: output,
+        outcome: "downloaded",
+        etag: lirrEtag,
+        bytes: MtaSamples.lirrZip.byteLength
+      })
+      expect(new Uint8Array(yield* fs.readFile(output))).toEqual(MtaSamples.lirrZip)
+      expect(yield* fs.readDirectory(directory)).toEqual(["lirr.zip"])
+    }).pipe(Effect.provide(world(lirrBucket())))
+  )
+
+  it.effect("--if-none-match with the zip's ETag downloads nothing", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = yield* fs.makeTempDirectoryScoped()
+      const output = path.join(directory, "lirr.zip")
+      const ran = yield* ntk([
+        "--json",
+        "mta",
+        "gtfs-static",
+        "fetch",
+        ...lirr,
+        "--output",
+        output,
+        "--if-none-match",
+        lirrEtag
+      ])
+      expect(dataOf(yield* envelope(ran))).toMatchObject({
+        outcome: "unchanged",
+        etag: lirrEtag,
+        bytes: null
+      })
+      const [request] = yield* TestHttpClient.requests
+      expect(request?.headers["if-none-match"]).toBe(lirrEtag)
+      expect(yield* fs.readDirectory(directory)).toEqual([])
+    }).pipe(Effect.provide(world(lirrBucket())))
+  )
+
+  it.effect("a download that breaks off is parked, and the next run fetches only the rest", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = yield* fs.makeTempDirectoryScoped()
+      const output = path.join(directory, "lirr.zip")
+      const fetch = ["--json", "mta", "gtfs-static", "fetch", ...lirr, "--output", output]
+      yield* TestHttpClient.failNext(breaksAfter(1000))
+      expect(yield* envelope(yield* ntk(fetch))).toMatchObject({ ok: false })
+      expect(yield* fs.readDirectory(directory)).toEqual([parkedName(lirrEtag)])
+      const parked = yield* fs.readFile(path.join(directory, parkedName(lirrEtag)))
+      expect(new Uint8Array(parked)).toEqual(MtaSamples.lirrZip.slice(0, 1000))
+
+      expect(dataOf(yield* envelope(yield* ntk(fetch)))).toMatchObject({
+        outcome: "resumed",
+        etag: lirrEtag,
+        bytes: MtaSamples.lirrZip.byteLength
+      })
+      const resumed = (yield* TestHttpClient.requests)[1]
+      expect(resumed?.headers.range).toBe("bytes=1000-")
+      expect(resumed?.headers["if-match"]).toBe(lirrEtag)
+      expect(new Uint8Array(yield* fs.readFile(output))).toEqual(MtaSamples.lirrZip)
+      expect(yield* fs.readDirectory(directory)).toEqual(["lirr.zip"])
+    }).pipe(Effect.provide(world(lirrBucket())))
+  )
+
+  it.effect("a parked start of a zip that has since changed is dropped for the new zip", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = yield* fs.makeTempDirectoryScoped()
+      const output = path.join(directory, "lirr.zip")
+      const fetch = ["--json", "mta", "gtfs-static", "fetch", ...lirr, "--output", output]
+      yield* TestHttpClient.failNext(breaksAfter(1000, '"older"'))
+      yield* ntk(fetch)
+      expect(yield* fs.readDirectory(directory)).toEqual([parkedName('"older"')])
+
+      expect(dataOf(yield* envelope(yield* ntk(fetch)))).toMatchObject({
+        outcome: "downloaded",
+        etag: lirrEtag
+      })
+      const statuses = (yield* TestHttpClient.requests).map((request) => request.headers)
+      expect(statuses[1]).toMatchObject({ "if-match": '"older"' })
+      expect(statuses[2]).not.toHaveProperty("if-match")
+      expect(new Uint8Array(yield* fs.readFile(output))).toEqual(MtaSamples.lirrZip)
+      expect(yield* fs.readDirectory(directory)).toEqual(["lirr.zip"])
+    }).pipe(Effect.provide(world(lirrBucket())))
+  )
+
+  it.effect("table prints one table's rows, up to --limit", () =>
+    Effect.gen(function* () {
+      const ran = yield* ntk([
+        "--json",
+        "mta",
+        "gtfs-static",
+        "table",
+        ...lirr,
+        "--table",
+        "routes",
+        "--limit",
+        "2"
+      ])
+      expect(dataOf(yield* envelope(ran))).toEqual({
+        feed: "lirr",
+        url: GtfsStatic.feeds.lirr.url,
+        table: "routes",
+        rows: [
+          {
+            route_id: "1",
+            route_long_name: "Babylon Branch",
+            route_type: "2",
+            route_color: "00985F",
+            route_text_color: "FFFFFF"
+          },
+          {
+            route_id: "2",
+            route_long_name: "Hempstead Branch",
+            route_type: "2",
+            route_color: "CE8E00",
+            route_text_color: "121212"
+          }
+        ]
+      })
+    }).pipe(Effect.provide(world(lirrBucket())))
+  )
+
+  it.effect(
+    "a table the zip lacks is table-not-found; a zip the bucket lacks, feed-not-found",
+    () =>
+      Effect.gen(function* () {
+        const table = ["--json", "mta", "gtfs-static", "table", "--table", "stops"]
+        const missingTable = yield* envelope(yield* ntk([...table, ...lirr]))
+        expect(missingTable).toMatchObject({ ok: false, error: { code: "table-not-found" } })
+        const missingZip = yield* envelope(
+          yield* ntk([...table, ...lirr, "--url", "https://rrgtfsfeeds.s3.amazonaws.com/gone.zip"])
+        )
+        expect(missingZip).toMatchObject({
+          ok: false,
+          error: {
+            code: "feed-not-found",
+            message:
+              'The MTA has no feed at https://rrgtfsfeeds.s3.amazonaws.com/gone.zip: S3 answered AccessDenied, "Access Denied"'
+          }
+        })
+      }).pipe(Effect.provide(world(lirrBucket())))
+  )
+})
+
+describe("Discovery cache", () => {
+  const info = ["--json", "nyc-dot", "dataset", "info", "--name", "traffic-speeds"]
+  const catalog = () => TestSoda3.layer({ catalog: Soda3Samples.catalogSearchResponse.results })
+
+  it.effect("info asks Discovery once an hour, keeping its answer in XDG_CACHE_HOME/ntk", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const cacheHome = yield* fs.makeTempDirectoryScoped()
+      const env = { XDG_CACHE_HOME: cacheHome }
+      const first = yield* envelope(yield* ntk(info, env))
+      const second = yield* envelope(yield* ntk(info, env))
+      expect(dataOf(second)).toEqual(dataOf(first))
+      expect(yield* TestHttpClient.requests).toHaveLength(1)
+      expect(yield* fs.readDirectory(path.join(cacheHome, "ntk"))).toHaveLength(1)
+      // The entry's expiry was stamped with the TestClock.
+      yield* TestClock.adjust("61 minutes")
+      yield* ntk(info, env)
+      expect(yield* TestHttpClient.requests).toHaveLength(2)
+    }).pipe(Effect.provide(world(catalog())))
+  )
+
+  it.effect("--refresh asks Discovery again and keeps the fresh answer", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const env = { XDG_CACHE_HOME: yield* fs.makeTempDirectoryScoped() }
+      yield* ntk(info, env)
+      yield* ntk([...info, "--refresh"], env)
+      expect(yield* TestHttpClient.requests).toHaveLength(2)
+      yield* ntk(info, env)
+      expect(yield* TestHttpClient.requests).toHaveLength(2)
+    }).pipe(Effect.provide(world(catalog())))
+  )
+
+  it.effect("cache clear removes the directory, so info asks again", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const cacheHome = yield* fs.makeTempDirectoryScoped()
+      const env = { XDG_CACHE_HOME: cacheHome }
+      yield* ntk(info, env)
+      const cleared = yield* envelope(yield* ntk(["--json", "cache", "clear"], env))
+      expect(cleared).toMatchObject({
+        ok: true,
+        data: { cleared: path.join(cacheHome, "ntk") },
+        meta: { apiFamily: "cli" }
+      })
+      expect(yield* fs.exists(path.join(cacheHome, "ntk"))).toBe(false)
+      yield* ntk(info, env)
+      expect(yield* TestHttpClient.requests).toHaveLength(2)
+    }).pipe(Effect.provide(world(catalog())))
+  )
+
+  it.effect("an entry that cannot be read is a miss, not a failure", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const cacheHome = yield* fs.makeTempDirectoryScoped()
+      const env = { XDG_CACHE_HOME: cacheHome }
+      yield* ntk(info, env)
+      const directory = path.join(cacheHome, "ntk")
+      for (const entry of yield* fs.readDirectory(directory)) {
+        yield* fs.writeFileString(path.join(directory, entry), "not an entry")
+      }
+      expect(yield* envelope(yield* ntk(info, env))).toMatchObject({ ok: true })
+      expect(yield* TestHttpClient.requests).toHaveLength(2)
+    }).pipe(Effect.provide(world(catalog())))
+  )
+
+  it.effect("with no cache directory, as without HOME, info runs uncached", () =>
+    Effect.gen(function* () {
+      expect(yield* envelope(yield* ntk(info))).toMatchObject({ ok: true })
+      yield* ntk(info)
+      expect(yield* TestHttpClient.requests).toHaveLength(2)
+      const cleared = yield* envelope(yield* ntk(["--json", "cache", "clear"]))
+      expect(cleared).toMatchObject({ ok: true, data: { cleared: null } })
+    }).pipe(Effect.provide(world(catalog())))
+  )
+})
+
+describe("MCP over stdio", () => {
+  const encodeLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+  const jsonRpc = (...messages: ReadonlyArray<object>) =>
+    Stream.make(new TextEncoder().encode(messages.map((m) => `${encodeLine(m)}\n`).join("")))
+  // What the tests read of the server's answers; other fields are ignored.
+  const Answer = Schema.fromJsonString(
+    Schema.Struct({
+      id: Schema.Int,
+      result: Schema.Struct({
+        serverInfo: Schema.optionalKey(
+          Schema.Struct({ name: Schema.String, version: Schema.String })
+        ),
+        tools: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.String })))
+      })
+    })
+  )
+  const decodeAnswer = Schema.decodeUnknownEffect(Answer)
+  const answersOf = (stdout: string) =>
+    Effect.forEach(
+      stdout.split("\n").filter((line) => line !== ""),
+      (line) => decodeAnswer(line),
+      { concurrency: 1 }
+    )
+  const initialize = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: "test", version: "0" }
+    }
+  }
+
+  it.effect("mcp answers JSON-RPC on stdout, nothing else, and exits 0 when stdin ends", () =>
+    Effect.gen(function* () {
+      const ran = yield* ntk(
+        ["mcp"],
+        {},
+        jsonRpc(
+          initialize,
+          { jsonrpc: "2.0", method: "notifications/initialized" },
+          { jsonrpc: "2.0", id: 2, method: "tools/list" }
+        )
+      )
+      // The binary exits with the code the runtime takes from the run's exit.
+      let code: number | undefined
+      Runtime.defaultTeardown(ran.exit, (exitCode) => {
+        code = exitCode
+      })
+      expect(code).toBe(0)
+      const answers = yield* answersOf(ran.stdout)
+      expect(answers.map((answer) => answer.id)).toEqual([1, 2])
+      expect(answers[0]?.result.serverInfo).toEqual({ name: "ntk", version: BuildInfo.version })
+      const names = answers[1]?.result.tools?.map((tool) => tool.name)
+      expect(names).toContain("catalog_search")
+      // No SOCRATA_APP_TOKEN in this run's environment.
+      expect(names).not.toContain("soda3_query")
+      expect(ran.logs).toEqual([])
+    }).pipe(Effect.provide(world()))
+  )
+
+  it.effect("SOCRATA_APP_TOKEN adds the query tool", () =>
+    Effect.gen(function* () {
+      const ran = yield* ntk(
+        ["mcp"],
+        { SOCRATA_APP_TOKEN: "test-token" },
+        jsonRpc(
+          initialize,
+          { jsonrpc: "2.0", method: "notifications/initialized" },
+          { jsonrpc: "2.0", id: 2, method: "tools/list" }
+        )
+      )
+      const [, list] = yield* answersOf(ran.stdout)
+      expect(list?.result.tools?.map((tool) => tool.name)).toContain("soda3_query")
+    }).pipe(Effect.provide(world()))
+  )
+})
+
 describe("retries", () => {
+  it.effect("each attempt is counted by its status and timed", () =>
+    Effect.gen(function* () {
+      yield* TestHttpClient.failNext(unavailable())
+      const run = yield* Effect.forkChild(ntk(["--json", "mta", "gtfs-rt", "probe", ...sir]))
+      yield* requestsReach(1)
+      yield* TestClock.adjust("250 millis")
+      yield* Fiber.join(run)
+      const snapshots = yield* Metric.snapshot
+      const counts = snapshots
+        .filter((snapshot) => snapshot.id === "ntk_http_requests")
+        .map((snapshot) => ({ attributes: snapshot.attributes, state: snapshot.state }))
+      const target = { "http.request.method": "GET", "server.address": "api-endpoint.mta.info" }
+      expect(counts).toEqual(
+        expect.arrayContaining([
+          {
+            attributes: { ...target, "http.response.status_code": "503" },
+            state: { count: 1, incremental: true }
+          },
+          {
+            attributes: { ...target, "http.response.status_code": "200" },
+            state: { count: 1, incremental: true }
+          }
+        ])
+      )
+      expect(counts).toHaveLength(2)
+      const timer = snapshots.find((snapshot) => snapshot.id === "ntk_http_request_duration")
+      expect(timer?.attributes).toMatchObject(target)
+      expect(timer?.state).toMatchObject({ count: 2 })
+    }).pipe(
+      Effect.provide(world(sirFeed)),
+      // A registry of its own, so other tests' requests are not counted.
+      Effect.provideService(Metric.MetricRegistry, new Map())
+    )
+  )
+
   it.effect("a transient failure is retried after a backoff", () =>
     Effect.gen(function* () {
       yield* TestHttpClient.failNext({

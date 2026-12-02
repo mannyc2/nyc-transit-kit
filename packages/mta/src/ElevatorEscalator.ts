@@ -4,7 +4,9 @@
 import * as Effect from "effect/Effect"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Schema from "effect/Schema"
-import { okClient } from "./internal/Refusal"
+import { FeedNotFound, gatewayClient } from "./internal/Refusal"
+
+export { FeedNotFound }
 
 const YesNo = Schema.Literals(["Y", "N"])
 const EquipmentType = Schema.Literals(["EL", "ES"])
@@ -80,11 +82,11 @@ export const feeds = {
 } satisfies Record<string, Feed>
 export type FeedName = keyof typeof feeds
 
-/** The feed's rows, decoded with its row schema. */
+/** The feed's rows, decoded with its row schema. A path with no feed behind it fails with `FeedNotFound`. */
 export const fetchRows = Effect.fn("ElevatorEscalator.fetchRows")(function* <
   Row extends Schema.Codec<unknown, unknown>
 >(feed: Feed<Row>) {
-  const client = yield* okClient
+  const client = yield* gatewayClient
   const response = yield* client.get(feed.url)
   return yield* HttpClientResponse.schemaBodyJson(Schema.Array(feed.row))(response)
 })

@@ -108,6 +108,92 @@ it.effect("exportBytes asks for the CSV export and passes the body along", () =>
   }).pipe(Effect.provide(soda3({}, () => new Response(NycOpenData.trafficSpeedCsv))))
 )
 
+describe("export records", () => {
+  const csv = () => new Response(NycOpenData.trafficSpeedCsv)
+  // The same file, one byte per chunk: quoted cells and lines are cut everywhere.
+  const csvByteByByte = () => {
+    const bytes = new TextEncoder().encode(NycOpenData.trafficSpeedCsv)
+    return new Response(
+      new ReadableStream({
+        start: (controller) => {
+          for (const byte of bytes) controller.enqueue(Uint8Array.of(byte))
+          controller.close()
+        }
+      })
+    )
+  }
+
+  it.effect("exportRecords keys each row by the export's header, every cell as text", () =>
+    Effect.gen(function* () {
+      const records = yield* Stream.runCollect(
+        Dataset.exportRecords(speeds, { query: Soql.selectAll({ limit: 2 }) })
+      )
+      expect(records).toHaveLength(2)
+      expect(records[0]).toMatchObject({
+        ID: "385",
+        SPEED: "58.4",
+        DATA_AS_OF: "2026 Oct 26 10:48:03 PM",
+        LINK_POINTS: "40.6077805,-74.14091 40.60826,-74.132101",
+        BOROUGH: "Staten Island"
+      })
+      const [request] = yield* TestHttpClient.requests
+      expect(request?.url.pathname).toBe("/api/v3/views/i4gi-tjb9/export.csv")
+      expect(request?.body).toEqual({ query: "SELECT * LIMIT 2" })
+    }).pipe(Effect.provide(soda3({}, csv)))
+  )
+
+  it.effect("records do not depend on where the body's chunks break", () =>
+    Effect.gen(function* () {
+      const whole = yield* Stream.runCollect(Dataset.exportRecords(speeds))
+      const split = yield* Stream.runCollect(Dataset.exportRecords(speeds)).pipe(
+        Effect.provide(soda3({}, csvByteByByte))
+      )
+      expect(split).toEqual(whole)
+    }).pipe(Effect.provide(soda3({}, csv)))
+  )
+
+  // Display names to field names, as Discovery pairs them for i4gi-tjb9.
+  const SpeedCsv = Schema.Struct({
+    id: Schema.String,
+    speed: Schema.Finite,
+    travel_time: Schema.Int,
+    borough: Schema.String
+  }).pipe(
+    Schema.encodeKeys({ id: "ID", speed: "SPEED", travel_time: "TRAVEL_TIME", borough: "BOROUGH" })
+  )
+
+  it.effect("exportRows decodes each record with a schema keyed by the header", () =>
+    Effect.gen(function* () {
+      const decoded = yield* Stream.runCollect(Dataset.exportRows(speeds, SpeedCsv))
+      expect(decoded).toEqual([
+        { id: "385", speed: 58.4, travel_time: 24, borough: "Staten Island" },
+        { id: "385", speed: 57.78, travel_time: 24, borough: "Staten Island" }
+      ])
+    }).pipe(Effect.provide(soda3({}, csv)))
+  )
+
+  it.effect("a record that breaks the schema fails the stream with a SchemaError", () =>
+    Effect.gen(function* () {
+      const Wrong = Schema.Struct({ link: Schema.Finite }).pipe(
+        Schema.encodeKeys({ link: "LINK_NAME" })
+      )
+      const error = yield* Effect.flip(Stream.runDrain(Dataset.exportRows(speeds, Wrong)))
+      expect(error._tag).toBe("SchemaError")
+    }).pipe(Effect.provide(soda3({}, csv)))
+  )
+
+  it.effect("a malformed file fails with a CsvError that names its line", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(Stream.runDrain(Dataset.exportRecords(speeds)))
+      expect(error).toMatchObject({ _tag: "CsvError", kind: "Syntax", line: 2 })
+    }).pipe(
+      Effect.provide(
+        soda3({}, () => new Response(NycOpenData.trafficSpeedCsv.replace('"385"', '"385')))
+      )
+    )
+  )
+})
+
 it.effect("query, stream and exportBytes each span the client call they make", () => {
   const spans: Array<Tracer.NativeSpan> = []
   const tracer = Tracer.make({
@@ -122,6 +208,7 @@ it.effect("query, stream and exportBytes each span the client call they make", (
     yield* Dataset.query(speeds)
     yield* Stream.runDrain(Dataset.stream(speeds))
     yield* Stream.runDrain(Dataset.exportBytes(speeds))
+    yield* Stream.runDrain(Dataset.exportRecords(speeds))
     for (const [outer, inner] of [
       ["Dataset.query", "Soda3Client.query"],
       ["Dataset.stream", "Soda3Client.streamRows"],
@@ -132,6 +219,11 @@ it.effect("query, stream and exportBytes each span the client call they make", (
       // A stream's span ends when the stream does.
       expect(named(outer)?.status._tag, outer).toBe("Ended")
     }
+    // exportRecords reads the export through exportBytes.
+    const records = named("Dataset.exportRecords")
+    const exports = spans.filter((span) => span.name === "Dataset.exportBytes")
+    expect(exports.map((span) => Option.getOrUndefined(span.parent))).toContain(records)
+    expect(records?.status._tag).toBe("Ended")
   }).pipe(
     Effect.provide(
       soda3({ datasets: { "i4gi-tjb9": rows } }, () => new Response(NycOpenData.trafficSpeedCsv))

@@ -5,7 +5,8 @@
  * next handler. The rest gets the MTA's own answers: a gateway path with no
  * feed behind it answers HTTP 200 with S3's `NoSuchKey` XML, the gateway
  * refuses a HEAD or a route it does not serve with 403, the bucket answers a
- * missing zip with 403 and S3's `AccessDenied` XML, and Bus Time answers a
+ * missing zip with 403 and S3's `AccessDenied` XML, a zip's GET honors
+ * `If-None-Match`, and `Range` with `If-Match` the way S3 does, and Bus Time answers a
  * request without a key with 401. `conformance` holds the rules this fake and
  * the live MTA both obey.
  *
@@ -14,6 +15,7 @@
  */
 import * as TestHttpClient from "@nyc-transit-kit/soda3/testing/TestHttpClient"
 import * as Effect from "effect/Effect"
+import * as Headers from "effect/http/Headers"
 import * as HttpClient from "effect/http/HttpClient"
 import type * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
@@ -94,9 +96,38 @@ const fromBucket = (options: Options, request: TestHttpClient.SentRequest, url: 
   if (request.method === "HEAD") {
     return new Response(null, { headers: zip.headers })
   }
+  return request.method === "GET" ? fromZip(zip, request) : undefined
+}
+
+// A GET as S3 answers it, with the conditions `GtfsStatic.download` sends. If-Match comes
+// before Range, so a stale ETag is 412 even with a range past the end.
+const fromZip = (zip: StaticZip, request: TestHttpClient.SentRequest) => {
   // The bytes may be cut down, so a GET leaves out the HEAD's content-length.
   const headers = Record.filter(zip.headers, (_, key) => key.toLowerCase() !== "content-length")
-  return request.method === "GET" ? new Response(zip.bytes.slice(), { headers }) : undefined
+  const etag = Record.findFirst(headers, (_, key) => key.toLowerCase() === "etag").pipe(
+    Option.map(([, value]) => value),
+    Option.getOrUndefined
+  )
+  const ifMatch = request.headers["if-match"]
+  if (ifMatch !== undefined && ifMatch !== etag) {
+    return new Response(Samples.gtfsStaticPreconditionFailed, { status: 412, headers: xml })
+  }
+  if (etag !== undefined && request.headers["if-none-match"] === etag) {
+    return new Response(null, { status: 304, headers: { etag } })
+  }
+  const range = Option.getOrElse(Headers.get(request.headers, "range"), () => "")
+  const from = /^bytes=(\d+)-$/.exec(range)?.[1]
+  if (from === undefined) {
+    return new Response(zip.bytes.slice(), { headers })
+  }
+  const start = Number(from)
+  const size = zip.bytes.length
+  return start >= size
+    ? new Response(Samples.gtfsStaticInvalidRange, { status: 416, headers: xml })
+    : new Response(zip.bytes.slice(start), {
+        status: 206,
+        headers: { ...headers, "content-range": `bytes ${start}-${size - 1}/${size}` }
+      })
 }
 
 const fromBusTime = (request: TestHttpClient.SentRequest) =>
@@ -158,7 +189,9 @@ const siriError = (body: string) =>
 /**
  * The MTA's refusals, as Effects keyed by rule name. Unit tests run them
  * against `layer()`; a canary runs them against the live MTA. Each asks for a
- * path with no feed behind it, or leaves out the key, so none downloads a feed.
+ * path with no feed behind it, leaves out the key, or sets a condition that
+ * keeps the LIRR zip from being sent, so none downloads a feed. The two LIRR
+ * rules need `gtfsStatic.lirr` in the fake.
  */
 export const conformance = (): Record.ReadonlyRecord<string, Rule> => {
   const rules: { [name: string]: Rule } = {}
@@ -196,6 +229,33 @@ export const conformance = (): Record.ReadonlyRecord<string, Rule> => {
     "403 AccessDenied",
     (response, body) => `${response.status} ${s3Code(body)}`
   )
+  rule(
+    "the static bucket answers a GET whose If-Match does not hold with 412 PreconditionFailed",
+    HttpClientRequest.get(GtfsStatic.feeds.lirr.url, {
+      headers: { range: "bytes=0-", "if-match": '"not-the-etag"' }
+    }),
+    "412 PreconditionFailed",
+    (response, body) => `${response.status} ${s3Code(body)}`
+  )
+  rules["the static bucket answers a GET with the zip's own ETag in If-None-Match with 304"] =
+    Effect.gen(function* () {
+      const name =
+        "the static bucket answers a GET with the zip's own ETag in If-None-Match with 304"
+      const { url } = GtfsStatic.feeds.lirr
+      const head = yield* HttpClient.execute(HttpClientRequest.head(url))
+      const etag = Option.getOrElse(Headers.get(head.headers, "etag"), () => "")
+      const response = yield* HttpClient.execute(
+        HttpClientRequest.get(url, { headers: { "if-none-match": etag } })
+      )
+      const actual = `${response.status} ${(yield* response.text).length} bytes`
+      if (actual !== "304 0 bytes") {
+        return yield* new TestHttpClient.ConformanceFailure({
+          rule: name,
+          expected: "304 0 bytes",
+          actual
+        })
+      }
+    })
   rule(
     "Bus Time answers a request without a key with 401",
     HttpClientRequest.get(BusTime.feeds["vehicle-monitoring"].url, { acceptJson: true }),

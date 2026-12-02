@@ -36,22 +36,45 @@ export const allowedInternalDependencies: Readonly<Record<string, ReadonlyArray<
  * The `@stability unstable` modules each workspace's `src` may import, its kits included. An entry
  * covers a module and the modules under it, as `allowedUnstableApis` in tsconfig.json does:
  * `effect/http` covers `effect/http/HttpClient`. The tsconfig list is the union, plus what tests and
- * scripts use. Published code never imports an `@stability experimental` module.
+ * scripts use.
  */
 export const allowedUnstableModules: Readonly<Record<string, ReadonlyArray<string>>> = {
-  soda3: ["effect/http", "effect/sql/Statement"],
-  mta: ["@nyc-transit-kit/soda3/testing", "effect/crypto/Digest", "effect/http"],
+  soda3: ["effect/encoding/Csv", "effect/http", "effect/sql/Statement"],
+  mta: [
+    "@nyc-transit-kit/soda3/testing",
+    "effect/crypto/Digest",
+    "effect/encoding/Csv",
+    "effect/http"
+  ],
   "nyc-open-data": [],
   cli: [
     "@effect/platform-bun",
+    "effect/ai",
     "effect/cli",
     "effect/FileSystem",
     "effect/http",
     "effect/observability",
     "effect/Path",
+    "effect/persistence",
+    "effect/rpc",
     "effect/PlatformError",
-    "effect/Stdio"
+    "effect/Stdio",
+    "effect/workers"
   ]
+}
+
+/**
+ * The `@stability experimental` modules each workspace's `src` may import, covered as in
+ * `allowedUnstableModules`. Experimental modules may change in any release, so each entry is a
+ * decision: mta decodes GTFS-realtime with `effect/protobuf`, which replaced gtfs-realtime-bindings,
+ * reads GTFS static zips as they arrive with `effect/encoding/Zip`, and reads S3's XML errors with
+ * `effect/encoding/Xml`.
+ */
+export const allowedExperimentalModules: Readonly<Record<string, ReadonlyArray<string>>> = {
+  soda3: [],
+  mta: ["effect/encoding/Xml", "effect/encoding/Zip", "effect/protobuf"],
+  "nyc-open-data": [],
+  cli: []
 }
 
 export const expectedEffectVersion = "4.1.7"
@@ -69,6 +92,7 @@ export const expectedRootToolingCatalogVersions: Readonly<Record<string, string>
   "@types/bun": "1.3.14",
   oxlint: "1.95.0",
   "oxlint-tsgolint": "7.0.2009",
+  protobufjs: "8.6.4",
   typescript: "7.0.2",
   vitest: "5.0.5"
 }

@@ -9,8 +9,10 @@ import * as Option from "effect/Option"
 import * as Record from "effect/Record"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import * as FeedPool from "../FeedPool"
 import { textFile, writeFiles } from "../Files"
 import * as Output from "../Output"
+import * as Resumable from "../Resumable"
 import { datasetCommands, datasetIdFlag, outputFlag } from "./Shared"
 
 const feedFlag = <Name extends string>(feeds: Readonly<Record<Name, unknown>>) =>
@@ -49,14 +51,59 @@ const gtfsStaticCommand = Command.make("gtfs-static").pipe(
     }).pipe(Command.withShortDescription("HEAD a GTFS static zip: size, type and freshness.")),
     Command.make(
       "fetch",
-      { ...staticFeed, output: outputFlag("File to write the zip to.") },
+      {
+        ...staticFeed,
+        output: outputFlag("File to write the zip to."),
+        ifNoneMatch: Flag.String("if-none-match").pipe(
+          Flag.withDescription("The ETag of the zip you hold; an unchanged zip is not downloaded."),
+          Flag.optional
+        )
+      },
       (config) => {
         const { feed, url } = target(GtfsStatic.feeds, config)
-        return writeFiles([{ path: config.output, content: GtfsStatic.stream(url) }]).pipe(
-          Effect.flatMap(([file]) => Output.success("mta", { feed, url, ...file }))
+        return Resumable.fetchZip({
+          url,
+          output: config.output,
+          ifNoneMatch: Option.getOrUndefined(config.ifNoneMatch)
+        }).pipe(
+          Effect.flatMap((fetched) =>
+            Output.success("mta", { feed, url, path: config.output, ...fetched })
+          )
         )
       }
-    ).pipe(Command.withShortDescription("Download a GTFS static zip."))
+    ).pipe(
+      Command.withShortDescription(
+        "Download a GTFS static zip, resuming one that broke off, or skip an unchanged one."
+      )
+    ),
+    Command.make(
+      "table",
+      {
+        ...staticFeed,
+        table: Flag.String("table").pipe(
+          Flag.withDescription("The table to read, such as routes or stops.txt.")
+        ),
+        limit: Flag.Int("limit").pipe(
+          Flag.filter(
+            (limit) => limit > 0,
+            () => "a positive number"
+          ),
+          Flag.withDescription("Most rows to read."),
+          Flag.optional
+        )
+      },
+      (config) => {
+        const { feed, url } = target(GtfsStatic.feeds, config)
+        const rows = GtfsStatic.table(url, config.table)
+        return Stream.runCollect(
+          Option.match(config.limit, { onNone: () => rows, onSome: (n) => Stream.take(rows, n) })
+        ).pipe(
+          Effect.flatMap((rows) => Output.success("mta", { feed, url, table: config.table, rows }))
+        )
+      }
+    ).pipe(
+      Command.withShortDescription("Read one table of a GTFS static zip, stopping once it is read.")
+    )
   ])
 )
 
@@ -83,6 +130,24 @@ const gtfsRealtimeCommand = Command.make("gtfs-rt").pipe(
         })
       })
     ).pipe(Command.withShortDescription("Fetch a feed and count what is in it.")),
+    Command.make(
+      "probe-all",
+      {
+        feeds: Flag.Literals("feed", Record.keys(GtfsRealtime.feeds)).pipe(
+          Flag.withDescription("Feed to probe; repeat it. Every feed when left out."),
+          Flag.atLeast(0)
+        )
+      },
+      ({ feeds }) =>
+        FeedPool.probeAll(feeds.length === 0 ? Record.keys(GtfsRealtime.feeds) : feeds).pipe(
+          Effect.flatMap((probed) => Output.success("mta", { feeds: probed })),
+          Effect.provide(FeedPool.layer)
+        )
+    ).pipe(
+      Command.withShortDescription(
+        "Probe many feeds at once, decoding on worker threads; a failing feed shows its error."
+      )
+    ),
     Command.make("decode", realtimeFeed, (config) =>
       Effect.gen(function* () {
         const { feed, url } = target(GtfsRealtime.feeds, config)

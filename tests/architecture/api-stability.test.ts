@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import {
+  allowedExperimentalModules,
   allowedUnstableModules,
   codeFiles,
   display,
@@ -41,39 +42,51 @@ const stabilityOf = async (workspace: Workspace, specifier: string) => {
 const covers = (entry: string, specifier: string) =>
   specifier === entry || specifier.startsWith(`${entry}/`)
 
+/** The list that admits each tag besides stable, by the name the failures give. */
+const lists = {
+  unstable: { name: "allowedUnstableModules", modules: allowedUnstableModules },
+  experimental: { name: "allowedExperimentalModules", modules: allowedExperimentalModules }
+} as const
+
+const isListed = (stability: string): stability is keyof typeof lists => stability in lists
+
 describe("Effect stability", () => {
-  it("holds each workspace to its own list of unstable modules, and to no experimental one", async () => {
+  it("holds each workspace to its own lists of unstable and experimental modules", async () => {
     const offenders: Array<string> = []
     for (const workspace of workspaces) {
-      const allowed = allowedUnstableModules[workspace.name]
-      if (allowed === undefined) {
-        offenders.push(`${workspace.name}: no list in allowedUnstableModules`)
-        continue
-      }
       const used = new Set<string>()
+      for (const { name, modules } of Object.values(lists)) {
+        if (modules[workspace.name] === undefined) {
+          offenders.push(`${workspace.name}: no list in ${name}`)
+        }
+      }
       for (const file of await codeFiles(workspace, ["src"])) {
         for (const specifier of await packageImportsOf(file)) {
           const stability = await stabilityOf(workspace, specifier)
-          if (stability === "unstable") {
-            const entry = allowed.find((candidate) => covers(candidate, specifier))
-            if (entry === undefined) {
-              offenders.push(
-                `${display(file)}: imports ${specifier}, @stability unstable; add it to ${workspace.name} in allowedUnstableModules`
-              )
-            } else {
-              used.add(entry)
-            }
-          } else if (stability !== "stable") {
+          if (stability === "stable") continue
+          if (!isListed(stability)) {
             offenders.push(
-              `${display(file)}: imports ${specifier}, @stability ${stability}; published code takes only stable and listed unstable modules`
+              `${display(file)}: imports ${specifier}, @stability ${stability}; published code takes only stable and listed modules`
             )
+            continue
+          }
+          const { name, modules } = lists[stability]
+          const entry = modules[workspace.name]?.find((candidate) => covers(candidate, specifier))
+          if (entry === undefined) {
+            offenders.push(
+              `${display(file)}: imports ${specifier}, @stability ${stability}; add it to ${workspace.name} in ${name}`
+            )
+          } else {
+            used.add(`${stability} ${entry}`)
           }
         }
       }
-      for (const entry of allowed.filter((candidate) => !used.has(candidate))) {
-        offenders.push(
-          `${workspace.name}: allowedUnstableModules lists ${entry}, which nothing imports`
-        )
+      for (const [stability, { name, modules }] of Object.entries(lists)) {
+        for (const entry of modules[workspace.name] ?? []) {
+          if (!used.has(`${stability} ${entry}`)) {
+            offenders.push(`${workspace.name}: ${name} lists ${entry}, which nothing imports`)
+          }
+        }
       }
     }
     expect(offenders).toEqual([])

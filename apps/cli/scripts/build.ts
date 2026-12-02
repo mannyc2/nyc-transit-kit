@@ -24,7 +24,11 @@ const buildTarget = `${platform.value}-${arch.value}`
 
 await mkdir("dist", { recursive: true })
 const result = await Bun.build({
-  entrypoints: [join(import.meta.dir, "../src/bin.ts")],
+  // The decode worker is its own entrypoint, beside bin.ts, so the binary can start it (bun#29124).
+  entrypoints: [
+    join(import.meta.dir, "../src/bin.ts"),
+    join(import.meta.dir, "../src/FeedWorker.ts")
+  ],
   define: {
     "process.env.NTK_BUILD_COMMIT": JSON.stringify(commit),
     "process.env.NTK_BUILD_TARGET": JSON.stringify(buildTarget)

@@ -20,8 +20,7 @@
     "src"
   ],
   "dependencies": {
-    "@nyc-transit-kit/soda3": "0.4.0",
-    "gtfs-realtime-bindings": "catalog:"
+    "@nyc-transit-kit/soda3": "0.4.0"
   },
   "publishConfig": {
     "access": "public"

@@ -5,9 +5,15 @@ import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as UrlParams from "effect/http/UrlParams"
+import * as Option from "effect/Option"
+import * as ProtobufDescriptor from "effect/protobuf/ProtobufDescriptor"
+import * as ProtobufMessage from "effect/protobuf/ProtobufMessage"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import * as GtfsRealtimeBindings from "gtfs-realtime-bindings"
-import { okClient } from "./internal/Refusal"
+import * as Descriptor from "./internal/GtfsRealtimeDescriptor"
+import { FeedNotFound, gatewayClient } from "./internal/Refusal"
+
+export { FeedNotFound }
 
 export interface Feed {
   readonly title: string
@@ -48,8 +54,35 @@ export const feeds = {
 } satisfies Record<string, Feed>
 export type FeedName = keyof typeof feeds
 
-const { FeedHeader, FeedMessage } = GtfsRealtimeBindings.transit_realtime
-export type FeedMessage = GtfsRealtimeBindings.transit_realtime.FeedMessage
+// GTFS-realtime and the NYCT subway extension, which extends FeedHeader, TripDescriptor and
+// StopTimeUpdate at 1001. The alert feeds' Mercury extension uses 1001 on FeedHeader too, so it
+// would need a registry of its own.
+const registry = Result.getOrThrow(
+  ProtobufDescriptor.make([Descriptor.gtfsRealtime, Descriptor.nyctSubway])
+)
+const messageDescriptor = (typeName: string) =>
+  Option.getOrThrow(Option.fromUndefinedOr(registry.getMessage(typeName)))
+const extension = (extendee: string) =>
+  Option.getOrThrow(Option.fromUndefinedOr(registry.findExtension(extendee, 1001)))
+
+const FeedMessageDescriptor = messageDescriptor("transit_realtime.FeedMessage")
+const FeedHeaderDescriptor = messageDescriptor("transit_realtime.FeedHeader")
+
+/**
+ * A decoded GTFS-realtime feed, field names as in gtfs-realtime.proto: snake_case, 64-bit
+ * integers as bigints, enums as their numbers, absent fields left out and repeated fields `[]`.
+ */
+export type FeedMessage = Descriptor.FeedMessage
+export type FeedHeader = Descriptor.FeedHeader
+export type FeedEntity = Descriptor.FeedEntity
+export type TripDescriptor = Descriptor.TripDescriptor
+export type StopTimeUpdate = Descriptor.TripUpdate_StopTimeUpdate
+/** NYCT's subway extension of `FeedHeader`. */
+export type NyctFeedHeader = Descriptor.NyctFeedHeader
+/** NYCT's subway extension of `TripDescriptor`: train id, assignment and direction. */
+export type NyctTripDescriptor = Descriptor.NyctTripDescriptor
+/** NYCT's subway extension of `StopTimeUpdate`: scheduled and actual track. */
+export type NyctStopTimeUpdate = Descriptor.NyctStopTimeUpdate
 
 export class GtfsRealtimeDecodeError extends Schema.TaggedError<GtfsRealtimeDecodeError>()(
   "GtfsRealtimeDecodeError",
@@ -60,36 +93,110 @@ export class GtfsRealtimeDecodeError extends Schema.TaggedError<GtfsRealtimeDeco
   }
 }
 
-export const decode = (bytes: Uint8Array) =>
-  Effect.try({
-    try: () => FeedMessage.decode(bytes),
-    catch: (cause) => new GtfsRealtimeDecodeError({ cause })
-  })
+const decodeFeedMessage = ProtobufMessage.decode(FeedMessageDescriptor)
 
-/** The feed as plain JSON: 64-bit integers become numbers and enums become their names. */
+// effect/protobuf decodes to plain objects that follow the descriptor, which FeedMessage spells out.
+const asFeedMessage = (message: ProtobufMessage.Message): FeedMessage => message as FeedMessage
+
+export const decode = (bytes: Uint8Array): Effect.Effect<FeedMessage, GtfsRealtimeDecodeError> =>
+  Effect.suspend(() => Effect.fromResult(decodeFeedMessage(bytes))).pipe(
+    Effect.mapError((cause) => new GtfsRealtimeDecodeError({ cause })),
+    Effect.map(asFeedMessage)
+  )
+
+const jsonValue = (type: ProtobufDescriptor.ValueType, value: unknown): unknown => {
+  switch (type.kind) {
+    case "enum":
+      return type.enum.values.find((candidate) => candidate.number === value)?.name ?? value
+    case "message":
+      return jsonMessage(type.message, value as ProtobufMessage.Message)
+    case "scalar":
+      return typeof value === "bigint" ? Number(value) : value
+  }
+}
+
+const jsonMessage = (
+  descriptor: ProtobufDescriptor.MessageDescriptor,
+  message: ProtobufMessage.Message
+): { readonly [key: string]: unknown } => {
+  const json: Record<string, unknown> = {}
+  // The generated descriptor lists fields in number order, as protobuf.js wrote the keys.
+  for (const field of descriptor.fields) {
+    const value = message[field.name]
+    if (value === undefined || (Array.isArray(value) && value.length === 0)) continue
+    json[field.proto.json_name ?? field.name] = Array.isArray(value)
+      ? value.map((item) => jsonValue(field.type, item))
+      : jsonValue(field.type, value)
+  }
+  return json
+}
+
+/**
+ * The feed as plain JSON: camelCase keys, 64-bit integers as numbers, enums as their names, and
+ * absent fields and empty lists left out.
+ */
 export const toJson = (message: FeedMessage): { readonly [key: string]: unknown } =>
-  FeedMessage.toObject(message, { longs: Number, enums: String })
+  jsonMessage(FeedMessageDescriptor, message)
 
 /** What the feed holds, counted. */
 export const summarize = (message: FeedMessage) => {
-  const header: { readonly incrementality?: string; readonly timestamp?: number } =
-    FeedHeader.toObject(FeedHeader.create(message.header), { longs: Number, enums: String })
-  const count = (has: (entity: (typeof message.entity)[number]) => unknown) =>
-    message.entity.filter((entity) => has(entity) != null).length
+  const { incrementality } = jsonMessage(FeedHeaderDescriptor, message.header)
+  const count = (has: (entity: FeedEntity) => unknown) =>
+    message.entity.filter((entity) => has(entity) !== undefined).length
   return {
-    gtfsRealtimeVersion: message.header.gtfsRealtimeVersion,
-    incrementality: header.incrementality ?? "FULL_DATASET",
-    timestamp: header.timestamp ?? null,
+    gtfsRealtimeVersion: message.header.gtfs_realtime_version,
+    // GTFS-realtime's default when the header leaves it out, as NYCT's do.
+    incrementality: typeof incrementality === "string" ? incrementality : "FULL_DATASET",
+    timestamp: message.header.timestamp === undefined ? null : Number(message.header.timestamp),
     entities: message.entity.length,
-    tripUpdates: count((entity) => entity.tripUpdate),
+    tripUpdates: count((entity) => entity.trip_update),
     vehicles: count((entity) => entity.vehicle),
     alerts: count((entity) => entity.alert)
   }
 }
 
-/** The feed's bytes. A refusal's description is the API gateway's sentence, such as "Forbidden". */
+const readExtension = <A>(extendee: string) => {
+  const descriptor = extension(extendee)
+  return (message: object): Result.Result<Option.Option<A>, GtfsRealtimeDecodeError> =>
+    ProtobufMessage.getExtension(message, descriptor).pipe(
+      Result.map((value) => Option.fromUndefinedOr(value as A | undefined)),
+      Result.mapError((cause) => new GtfsRealtimeDecodeError({ cause }))
+    )
+}
+
+/**
+ * NYCT's subway extension of a feed header, read from the bytes `decode` kept. None when the
+ * feed has none, as LIRR's and Metro-North's do; a malformed extension fails. The alert feeds
+ * carry MTA's Mercury extension at the same field number, and its version reads here as
+ * `nyct_subway_version`, so read this from the subway trip-update feeds only.
+ */
+export const nyctFeedHeader: (
+  header: FeedHeader
+) => Result.Result<Option.Option<NyctFeedHeader>, GtfsRealtimeDecodeError> = readExtension(
+  "transit_realtime.FeedHeader"
+)
+
+/** NYCT's subway extension of a trip: train id, whether a train is assigned, and direction. */
+export const nyctTripDescriptor: (
+  trip: TripDescriptor
+) => Result.Result<Option.Option<NyctTripDescriptor>, GtfsRealtimeDecodeError> = readExtension(
+  "transit_realtime.TripDescriptor"
+)
+
+/** NYCT's subway extension of a stop time update: its scheduled and actual track. */
+export const nyctStopTimeUpdate: (
+  update: StopTimeUpdate
+) => Result.Result<Option.Option<NyctStopTimeUpdate>, GtfsRealtimeDecodeError> = readExtension(
+  "transit_realtime.TripUpdate.StopTimeUpdate"
+)
+
+/**
+ * The feed's bytes. A refusal's description is the API gateway's sentence,
+ * such as "Forbidden". A path with no feed behind it fails with
+ * `FeedNotFound`, though the gateway answers it with HTTP 200.
+ */
 export const fetchBytes = Effect.fn("GtfsRealtime.fetchBytes")(function* (url: string) {
-  const client = yield* okClient
+  const client = yield* gatewayClient
   const response = yield* client.get(url)
   return new Uint8Array(yield* response.arrayBuffer)
 })

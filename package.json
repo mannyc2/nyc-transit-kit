@@ -11,8 +11,7 @@
     "catalog": {
       "@effect/platform-bun": "4.1.7",
       "@effect/vitest": "4.1.7",
-      "effect": "4.1.7",
-      "gtfs-realtime-bindings": "2.0.0"
+      "effect": "4.1.7"
     },
     "catalogs": {
       "tooling": {
@@ -21,7 +20,8 @@
         "typescript": "7.0.2",
         "vitest": "5.0.5",
         "oxlint": "1.95.0",
-        "oxlint-tsgolint": "7.0.2009"
+        "oxlint-tsgolint": "7.0.2009",
+        "protobufjs": "8.6.4"
       }
     }
   },
@@ -64,6 +64,7 @@
     "effect": "catalog:",
     "oxlint": "catalog:tooling",
     "oxlint-tsgolint": "catalog:tooling",
+    "protobufjs": "catalog:tooling",
     "typescript": "catalog:tooling",
     "typescript-5.9": "npm:typescript@5.9.3",
     "vitest": "catalog:tooling"

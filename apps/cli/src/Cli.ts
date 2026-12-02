@@ -15,12 +15,14 @@ import * as Layer from "effect/Layer"
 import * as Ref from "effect/Ref"
 import * as References from "effect/References"
 import * as BuildInfo from "./BuildInfo"
+import * as Cache from "./Cache"
 import { mtaCommand } from "./commands/Mta"
 import { nycDotCommand, nycOpenDataCommand } from "./commands/NycOpenData"
 import { catalogCommand, socrataCommand } from "./commands/Socrata"
 import { type ApiFamily, schemaVersion } from "./Envelope"
 import * as Files from "./Files"
 import * as Http from "./Http"
+import { mcpCommand } from "./Mcp"
 import * as Output from "./Output"
 
 // `run` reads these from argv because they also decide how parse errors are
@@ -45,6 +47,15 @@ const dryRunFlag = GlobalFlag.Setting("dry-run")({
  * never documented. Pass them to `CommandSpec.resolve` along with `command`.
  */
 export const builtIns = [GlobalFlag.Help, GlobalFlag.Version, GlobalFlag.LogLevel]
+
+const cacheCommand = Command.make("cache").pipe(
+  Command.withShortDescription("ntk's cache of Discovery answers."),
+  Command.withSubcommands([
+    Command.make("clear", {}, () =>
+      Cache.clear.pipe(Effect.flatMap((directory) => Output.success("cli", { cleared: directory })))
+    ).pipe(Command.withShortDescription("Remove the cache directory."))
+  ])
+)
 
 const completionsCommand = Command.make(
   "completions",
@@ -76,6 +87,8 @@ export const command = Command.make("ntk").pipe(
     mtaCommand,
     nycOpenDataCommand,
     nycDotCommand,
+    mcpCommand,
+    cacheCommand,
     completionsCommand
   ])
 )

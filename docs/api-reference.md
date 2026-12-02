@@ -136,6 +136,8 @@ export const text = Soql.compile(aceInFebruary)
 | `query(dataset, clauses?)` | `SELECT *` with `Soql.Clauses`; rows decoded with `dataset.row`. |
 | `stream(dataset, clauses?, pageSize?)` | Every matching row, one page per request, decoded as it arrives. Without an `orderBy`, rows come oldest first by `timestampColumn` when the dataset has one, so rows added while you page land after the pages already read. |
 | `exportBytes(dataset, body?)` | The CSV export as a byte stream; `body.query` narrows it. |
+| `exportRecords(dataset, body?)` | The CSV export as records keyed by its header, read as it arrives. The header holds the columns' display names, such as `SPEED`; cells are text, and an empty cell is `""`. A malformed export fails with a `CsvError` (`effect/encoding/Csv`). |
+| `exportRows(dataset, schema, body?)` | The export decoded with `schema`, keyed by the header (use `Schema.encodeKeys` to rename), each cell parsed from its text. A row that breaks the schema fails with a `SchemaError`. |
 
 Typed queries always select whole rows, because the row schema describes whole
 rows. Use `Soda3Client` for projections and aggregates.
@@ -146,7 +148,7 @@ rows. Use `Soda3Client` for projections and aggregates.
 | --- | --- |
 | `search(search)` | Searches the public datasets of one domain. Needs no token. |
 | `Search` | `domain`, and optionally `query`, `ids`, `categories`, `tags`, `order`, `limit` and `offset`. |
-| `metadata(ref)` | One dataset's catalog entry. Fails with `DatasetNotFound` when the domain has no such public dataset. |
+| `metadata(ref)` | One dataset's catalog entry. Fails with `DatasetNotFound` when the domain has no such public dataset. Lookups that run together share one search per domain, up to 100 ids: Discovery takes repeated `ids` and leaves an unknown id out (2026-12-02). A lone lookup waits one yield for company. Nothing is cached. |
 | `columns(result)` | The entry's columns as `{ field, name, datatype, description }`. |
 | `url` | `https://api.us.socrata.com/api/catalog/v1`. |
 | `SearchResponse`, `CatalogResult` | Schemas. |
@@ -177,7 +179,11 @@ as namespaces.
 MTA feeds served by the MTA, and MTA datasets on NYS Open Data. Each feed table
 is indexed by name, and each entry has a `title` and a `url`. A refusal fails
 with `HttpClientError`; when the API gateway or Bus Time says why, such as
-"Forbidden" or "API key required.", that sentence is its description.
+"Forbidden" or "API key required.", that sentence is its description. A feed
+the MTA does not have fails with `FeedNotFound`, which `GtfsStatic`,
+`GtfsRealtime` and `ElevatorEscalator` each export: `url`, and S3's `code` and
+`description`. The API gateway passes S3's `NoSuchKey` along with HTTP 200, and
+the static bucket answers a missing zip with 403 and `AccessDenied`.
 
 ### `@nyc-transit-kit/mta/GtfsStatic`
 
@@ -186,20 +192,25 @@ with `HttpClientError`; when the API gateway or Bus Time says why, such as
 | `feeds` | `subway-regular`, `subway-supplemented`, `lirr`, `metro-north`, five borough bus feeds and `mta-bus-company`. Each has a `mode`. |
 | `probe(url)` | `HEAD` a GTFS zip: `url`, `contentType`, `contentLength`, `lastModified` and `etag`, each `null` when absent. `contentLength` is also `null` when the header is not a byte count. |
 | `stream(url)` | The zip as a byte stream. |
-| `Feed`, `FeedName` | Types. |
+| `download(url, held?)` | GET the zip, or what is missing of it. `held` is `{ _tag: "Complete", etag }` for a zip you hold, asked with `If-None-Match`, or `{ _tag: "Partial", etag, offset }` for its first `offset` bytes, asked for the rest with `Range` and `If-Match`. Answers `Unchanged` (304), `Changed` (412: the start held is of an older zip), `Whole` with `etag` and `body`, or `Rest` with `etag`, `offset` and `body`, empty when the start held was the whole zip (416). The bucket answered each as HTTP says on 2026-12-02. |
+| `table(url, name)` | One table, such as `routes` or `stops.txt`, as records keyed by its header, read as the zip arrives; the download stops once the table is read. Fails with `TableNotFound`, a `ZipError` for a damaged zip or a `CsvError` for a damaged table. |
+| `TableNotFound` | `url`, `table` and the `tables` the zip holds. |
+| `Held`, `Download`, `Body`, `Feed`, `FeedName` | Types. |
 
 ### `@nyc-transit-kit/mta/GtfsRealtime`
 
 | Export | What it does |
 | --- | --- |
 | `feeds` | Subway line groups, `staten-island-railway`, `lirr`, `metro-north`, and five alert feeds. Each has a `kind`: `trip-updates` or `alerts`. |
-| `fetchBytes(url)`, `fetchMessage(url)` | The feed's bytes, or the decoded `FeedMessage`. |
-| `decode(bytes)` | Fails with `GtfsRealtimeDecodeError` unless the bytes are a FeedMessage. The MTA answers a wrong feed path with HTTP 200 and an XML error, so decoding is the check. |
+| `fetchBytes(url)`, `fetchMessage(url)` | The feed's bytes, or the decoded `FeedMessage`. A path with no feed behind it fails with `FeedNotFound`. |
+| `decode(bytes)` | Fails with `GtfsRealtimeDecodeError` unless the bytes are a FeedMessage. Decodes with `effect/protobuf`, which Effect tags experimental. |
 | `summarize(message)` | Version, incrementality, header timestamp, and counts of entities, trip updates, vehicles and alerts. |
 | `toJson(message)` | The message as plain JSON: 64-bit integers become numbers, enums become names. |
 | `capture(feed, url)` | The raw bytes and a `CaptureManifest`: feed, URL, byte length, SHA-256 and capture time. The URL hides userinfo, the `key` parameter and the parameters `UrlParams.CurrentRedactedNames` names. Requires `Digest` (`effect/crypto/Digest`). Fails unless the bytes decode. |
 | `CaptureManifest` | Schema of the manifest. |
-| `GtfsRealtimeDecodeError`, `FeedMessage`, `Feed`, `FeedName` | The error, the message type from `gtfs-realtime-bindings`, and types. |
+| `nyctFeedHeader(header)`, `nyctTripDescriptor(trip)`, `nyctStopTimeUpdate(update)` | NYCT's subway extension, as `Result<Option<…>, GtfsRealtimeDecodeError>`. Read the header only from subway trip-update feeds: the alert feeds' Mercury extension uses the same field number. |
+| `GtfsRealtimeDecodeError`, `FeedMessage`, `Feed`, `FeedName` | The error, the decoded message (gtfs-realtime.proto's field names, 64-bit integers as bigints, enums as numbers), and types. |
+| `FeedHeader`, `FeedEntity`, `TripDescriptor`, `StopTimeUpdate`, `NyctFeedHeader`, `NyctTripDescriptor`, `NyctStopTimeUpdate` | Message types. |
 
 ```ts
 import * as GtfsRealtime from "@nyc-transit-kit/mta/GtfsRealtime"
@@ -218,7 +229,7 @@ export const alertCounts = Effect.forEach(
 | Export | What it does |
 | --- | --- |
 | `feeds` | `elevator-escalator-current` (upcoming outages included; `isupcomingoutage` tells them apart), `elevator-escalator-upcoming` and `elevator-escalator-equipment`. Each has a `row` schema. |
-| `fetchRows(feed)` | The feed's rows, decoded with `feed.row`. The MTA serves them with the content type `${header.s3FileType}`; the body is JSON. |
+| `fetchRows(feed)` | The feed's rows, decoded with `feed.row`. The MTA serves them with the content type `${header.s3FileType}`; the body is JSON. A path with no feed behind it fails with `FeedNotFound`. |
 | `Outage`, `Equipment` | Row schemas. |
 | `Feed<Row>`, `FeedName` | Types. |
 
@@ -323,7 +334,8 @@ Socrata's answers, cut down: `catalogSearchResponse`, `discoveryNoResults`
 `authenticationRequired` (the 403 SODA3 sends without a token),
 `invalidAppToken` (the 403 for a wrong one), `noSuchColumn` (a 400 query
 error), `exportTypeUnavailable` (the 406 for `json` and `geojson` exports) and
-`discardWithPaging` (the 400 for paging without ordering).
+`discardWithPaging` (the 400 for paging without ordering), and
+`catalogMultiIdResponse` (a search for two known ids and one unknown).
 
 ### `@nyc-transit-kit/nyc-open-data/testing/Samples`
 
@@ -336,9 +348,9 @@ NYC DOT answers from SODA3, system columns included: `trafficSpeedRows`,
 
 | Export | What it does |
 | --- | --- |
-| `handler(options?)` | A `TestHttpClient` handler that answers like the MTA. It serves each feed in `gtfsRealtime`, `elevatorEscalator` and `gtfsStatic` at its URL, by feed name; a known feed they leave out passes. The rest gets the MTA's own answers: a gateway path with no feed behind it gets HTTP 200 with S3's `NoSuchKey` XML, the gateway refuses HEAD and the routes it does not serve with 403, the static bucket answers a missing zip with 403 and S3's `AccessDenied` XML, and Bus Time answers a request without a `key` with 401. |
+| `handler(options?)` | A `TestHttpClient` handler that answers like the MTA. It serves each feed in `gtfsRealtime`, `elevatorEscalator` and `gtfsStatic` at its URL, by feed name; a known feed they leave out passes. The rest gets the MTA's own answers: a gateway path with no feed behind it gets HTTP 200 with S3's `NoSuchKey` XML, the gateway refuses HEAD and the routes it does not serve with 403, the static bucket answers a missing zip with 403 and S3's `AccessDenied` XML, and Bus Time answers a request without a `key` with 401. A zip's GET honors `If-None-Match` (304), and `Range` with `If-Match` (206, or S3's 412 and 416), as S3 does. |
 | `layer(options?)` | `TestHttpClient.layer(handler(options))`. |
-| `conformance()` | The MTA's refusals, as Effects keyed by rule name, each failing with a `ConformanceFailure`. None downloads a feed. |
+| `conformance()` | The MTA's refusals and conditional answers, as Effects keyed by rule name, each failing with a `ConformanceFailure`. None downloads a feed; the two conditional rules need `gtfsStatic.lirr` in the fake. |
 | `Options`, `StaticZip`, `Rule` | The types. A `StaticZip` holds the `headers` a HEAD answers with and the `bytes` a GET sends. |
 
 ### `@nyc-transit-kit/mta/testing/Samples`
@@ -348,7 +360,9 @@ The MTA's answers, cut down: `statenIslandRailwayFeed` and `lirrAlertsFeed`
 `mtaOpenDataCatalogRows` (a SODA3 answer, system columns included),
 `mtaFeedNoSuchKey` (the HTTP 200 XML a wrong feed path gets),
 `mtaGatewayForbidden`, `gtfsStaticHeadHeaders`, `gtfsStaticZipStart`,
-`gtfsStaticAccessDenied` and `busTimeKeyRequired`.
+`gtfsStaticAccessDenied`, `busTimeKeyRequired`, `lirrHeadHeaders` and
+`lirrZip` (gtfslirr.zip cut to four tables), and `gtfsStaticPreconditionFailed`
+and `gtfsStaticInvalidRange` (S3's 412 and 416).
 
 ## @nyc-transit-kit/cli
 
@@ -411,28 +425,33 @@ ntk catalog search --domain <domain> --query <text> [--limit <n>]
 
 ntk nyc-open-data catalog search --query <text> [--limit <n>]
 ntk nyc-open-data dataset list
-ntk nyc-open-data dataset info --dataset <id>
+ntk nyc-open-data dataset info --dataset <id> [--refresh]
 ntk nyc-open-data dataset query --dataset <id> --select <soql> [--app-token <token>]
 ntk nyc-open-data dataset export --dataset <id> --output <file> [--format csv] [--app-token <token>]
 
 ntk nyc-dot dataset list
-ntk nyc-dot dataset info --name <dataset>
+ntk nyc-dot dataset info --name <dataset> [--refresh]
 ntk nyc-dot dataset query --name <dataset> --select <soql> [--app-token <token>]
 ntk nyc-dot dataset export --name <dataset> --output <file> [--format csv] [--app-token <token>]
 
 ntk mta open-data dataset list
-ntk mta open-data dataset info --dataset <id>
+ntk mta open-data dataset info --dataset <id> [--refresh]
 ntk mta open-data dataset query --dataset <id> --select <soql> [--app-token <token>]
 ntk mta open-data dataset export --dataset <id> --output <file> [--format csv] [--app-token <token>]
 
 ntk mta gtfs-static list
 ntk mta gtfs-static probe --feed <name> [--url <mirror>]
-ntk mta gtfs-static fetch --feed <name> --output <file> [--url <mirror>]
+ntk mta gtfs-static fetch --feed <name> --output <file> [--url <mirror>] [--if-none-match <etag>]
+ntk mta gtfs-static table --feed <name> --table <name> [--limit <n>] [--url <mirror>]
 ntk mta gtfs-rt list
 ntk mta gtfs-rt probe --feed <name> [--url <mirror>]
+ntk mta gtfs-rt probe-all [--feed <name>]...
 ntk mta gtfs-rt decode --feed <name> [--url <mirror>]
 ntk mta gtfs-rt capture --feed <name> --output <file> --manifest-output <file> [--url <mirror>]
 ntk mta elevator-escalator --feed <name>
+
+ntk mcp [--app-token <token>]
+ntk cache clear
 
 ntk completions --shell <bash|zsh|fish>
 ```
@@ -454,6 +473,33 @@ entity. `range-probe` asks for bytes `0..N` of an export: `receivedBytes` above
 `requestedBytes` means the server ignored the range. `completions` prints a
 shell completion script; with `--json`, the script is the envelope's `data`.
 
+`info` keeps Discovery's answer for an hour in `$XDG_CACHE_HOME/ntk`
+(`~/.cache/ntk`; `~/Library/Caches/ntk` on macOS), so an agent that runs it
+before each query asks once. `--refresh` asks again and keeps the new answer;
+`ntk cache clear` removes the directory and prints it as `cleared`, or `null`
+when there is none. Any cache error is a miss, and without a home directory
+`info` runs uncached.
+
+`gtfs-static fetch` prints `outcome` (`downloaded`, `resumed` or `unchanged`),
+`etag` and `bytes`. With `--if-none-match` and the zip's current ETag, it
+downloads nothing and leaves `--output` alone. A download that fails after S3
+sent an ETag, Ctrl-C included, leaves what arrived beside the output as
+`.<file>.ntk-partial-<ETag>`, and the next `fetch` to that file asks only for
+the rest, with `Range` and `If-Match`; if the zip changed meanwhile, it
+downloads it whole. `gtfs-static table` prints `rows` keyed by the table's
+header and stops downloading once the table is read. `gtfs-rt probe-all`
+probes every feed, or each `--feed` given, four fetches at a time, decoding on
+two worker threads; a feed that fails carries its own `error` instead of
+failing the run.
+
+`ntk mcp` serves the read commands as MCP tools over stdio:
+`catalog_search`, `dataset_info`, `mta_gtfs_rt_probe`,
+`mta_gtfs_static_table` and `mta_elevator_escalator`, plus `soda3_query` when
+`--app-token` or `SOCRATA_APP_TOKEN` is set. A tool's result is the matching
+command's `--json` data, and a failure is its error detail, with the same
+codes. Rows are capped by a required `limit` of 1 to 1000. Stdout carries only
+JSON-RPC; the server exits 0 when stdin ends.
+
 | Global flag | Effect |
 | --- | --- |
 | `--json` | Write exactly one envelope to stdout. |
@@ -473,16 +519,21 @@ dies included. Logs go to stderr. A transient failure (network, timeout, 408,
 so a call sends at most three requests. A `Retry-After` of up to 60 s is
 honoured; a longer one fails the run at once with the provider's answer. Each
 attempt gets 30 s to answer and a whole call 2 minutes. A response body that
-sends nothing for 30 s fails the run with `network-error`.
+sends nothing for 30 s fails the run with `network-error`. Each attempt
+counts in `ntk_http_requests`, by method, host, and status or error type, and
+is timed in `ntk_http_request_duration`; with `OTEL_METRICS_EXPORTER=otlp` and
+an endpoint, both are exported.
 
 | Error code | Cause |
 | --- | --- |
 | `socrata-error` | Socrata refused the request; the message is Socrata's. |
 | `dataset-not-found` | The catalog has no such public dataset on that domain. |
+| `feed-not-found` | The MTA has no feed at that URL; the message is S3's. |
+| `table-not-found` | The GTFS zip has no such table; the message lists the ones it has. |
 | `http-status` | A non-Socrata provider answered with a non-2xx status. |
 | `network-error` | The request did not complete, or took too long: no answer in time, or a body that stopped sending. |
 | `invalid-url`, `request-encode-error`, `response-decode-error`, `empty-response` | The other `HttpClientError` reasons. |
-| `unexpected-response` | The response did not match its schema; `issues` says where. |
+| `unexpected-response` | The response did not match its schema, and `issues` says where; or a zip or CSV arrived damaged. |
 | `not-gtfs-realtime` | The bytes are not a GTFS-realtime FeedMessage. |
 | `file-error` | Reading or writing a file failed. |
 | `missing-option`, `missing-argument`, `invalid-option`, `unknown-option`, `duplicate-option`, `unexpected-argument` | The arguments did not parse. |
@@ -493,6 +544,7 @@ sends nothing for 30 s fails the run with `network-error`.
 | Environment variable | Read by |
 | --- | --- |
 | `SOCRATA_APP_TOKEN` | The CLI only, as the default for `--app-token`. |
+| `XDG_CACHE_HOME`, `HOME` | Where `info` keeps Discovery's answers: `$XDG_CACHE_HOME/ntk`, else under `HOME`. |
 | `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | The CLI's OpenTelemetry export: `otlp` exports that signal, if an endpoint is set too. Unset, nothing is exported. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector's base URL; the CLI adds `/v1/traces`, `/v1/metrics` or `/v1/logs`. `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` gives one signal's full URL. |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf`, the default, or `http/json`. Effect has no gRPC exporter. |

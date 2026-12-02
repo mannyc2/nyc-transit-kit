@@ -79,6 +79,9 @@ them. Each fact carries the date it was checked. Coverage policy is in
     query and the position) beside `code`, `error` and `message`.
   - 2026-11-01: Discovery answers an id the domain does not have with HTTP 200
     and `{"results":[],"resultSetSize":0,…}`, not a 404.
+  - 2026-12-02: Discovery takes `ids` repeated, one parameter per id, and
+    answers with the ids it has, leaving an unknown one out. `Discovery.metadata`
+    sends up to 100 per search.
 - Sources: https://dev.socrata.com/docs/endpoints,
   https://dev.socrata.com/docs/queries/,
   https://dev.socrata.com/docs/queries/parameters,
@@ -89,13 +92,16 @@ them. Each fact carries the date it was checked. Coverage policy is in
 ## MTA Feeds
 
 - Provider: Metropolitan Transportation Authority.
-- Modelled: GTFS static zips (HEAD probe and download), GTFS-realtime (decode,
-  summary, capture), elevator and escalator JSON with row schemas, and Bus Time
+- Modelled: GTFS static zips (HEAD probe, download, conditional and resumed
+  download, one table read as it arrives), GTFS-realtime (decode, summary,
+  capture, NYCT's subway extension), elevator and escalator JSON with row schemas, and Bus Time
   SIRI as raw JSON.
 - Facts:
   - Static bus GTFS is published per borough and is generally updated
-    quarterly. Many GTFS-realtime feeds use MTA extensions; the kit keeps them
-    in the decoded message and does not interpret them.
+    quarterly. Many GTFS-realtime feeds use MTA extensions; the kit reads NYCT's
+    subway extension (`GtfsRealtime.nyctFeedHeader`, `nyctTripDescriptor`,
+    `nyctStopTimeUpdate`) and keeps the others, such as the alert feeds'
+    Mercury extension, undecoded in the message.
   - Bus Time needs an API key, sent as the `key` query parameter.
   - 2026-10-27: GTFS-realtime and elevator feeds answer without a key.
   - 2026-10-27: a static zip `HEAD` returns `Content-Type: application/zip`,
@@ -119,6 +125,13 @@ them. Each fact carries the date it was checked. Coverage policy is in
     `AccessDenied` XML, not 404. It honours `Range` with 206.
     `gtfs_si.zip` was 6,406,562 bytes, last modified Fri, 16 Oct 2026 15:14:44
     GMT.
+  - 2026-12-02: the static bucket answers a `GET` whose `If-None-Match` holds
+    the zip's ETag with 304, and `Range: bytes=N-` with a matching `If-Match`
+    with 206 and `Content-Range`. An `If-Match` that does not hold gets 412
+    `PreconditionFailed`, even with a range past the end; a range starting at
+    the zip's size gets 416 `InvalidRange`. `HEAD` on a missing zip answers 403
+    with no body. `gtfslirr.zip` was 1,691,804 bytes, last modified Mon, 30 Nov
+    2026 13:16:42 GMT.
   - 2026-11-01: Bus Time without a key answers 401 with a SIRI body whose
     `ErrorCondition` says "API key required.".
 - Sources: https://www.mta.info/developers,
