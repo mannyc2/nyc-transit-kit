@@ -2,6 +2,12 @@ import { mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
+import * as Context from "effect/Context"
+import * as CommandSpec from "effect/cli/CommandSpec"
+import * as Option from "effect/Option"
+import { builtIns, command } from "../../apps/cli/src/Cli"
+import { EnvVar } from "../../apps/cli/src/commands/Shared"
+import { ErrorCode } from "../../apps/cli/src/Envelope"
 import { readManifest, rootPath, workspaces } from "../architecture/helpers"
 
 const read = (path: string) => Bun.file(join(rootPath, path)).text()
@@ -42,6 +48,18 @@ const typeScriptFences = async () => {
   return fences.flat()
 }
 
+// Variables Effect reads itself when the CLI calls a function, so no Config call names them.
+const hiddenReads: Readonly<Record<string, ReadonlyArray<string>>> = {
+  "Otlp.layerFromConfig(": [
+    "OTEL_SDK_DISABLED",
+    "OTEL_TRACES_EXPORTER",
+    "OTEL_METRICS_EXPORTER",
+    "OTEL_LOGS_EXPORTER",
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_HEADERS"
+  ]
+}
+
 // The CLI reads its environment through effect/Config, as in Config.Redacted("SOCRATA_APP_TOKEN").
 const cliEnvironmentVariables = async () => {
   const sources = join(rootPath, "apps", "cli", "src")
@@ -52,9 +70,53 @@ const cliEnvironmentVariables = async () => {
       for (const [, name] of source.matchAll(/\bConfig\.\w+\(\s*"([A-Z][A-Z0-9_]*)"/g)) {
         if (name !== undefined) variables.add(name)
       }
+      for (const [call, names] of Object.entries(hiddenReads)) {
+        if (source.includes(call)) for (const name of names) variables.add(name)
+      }
     }
   }
   return [...variables]
+}
+
+/** `ntk` and every command beneath it, as `effect/cli` resolves them for `Cli.run`. */
+const commandSpecs = (
+  path: ReadonlyArray<string> = [command.name]
+): ReadonlyArray<CommandSpec.Spec> =>
+  Option.match(CommandSpec.resolve(command, path, { builtIns }), {
+    onNone: () => [],
+    onSome: (spec) => [
+      spec,
+      ...spec.subcommands.flatMap((subcommand) => commandSpecs([...path, subcommand.name]))
+    ]
+  })
+
+/** The first cell of each row of the table under `header`. */
+const firstColumn = (text: string, header: string) =>
+  (text.slice(text.indexOf(header)).split("\n\n")[0] ?? "")
+    .split("\n")
+    .slice(2)
+    .map((row) => row.split("|")[1] ?? "")
+
+/** Each flag as typed, `--json` or `-h`, and whether it sits in `[...]`, as optional flags do. */
+const typedFlags = (text: string) =>
+  new Map(
+    Array.from(
+      text.matchAll(/(\[)?(?<![\w-])(--?[a-z][a-z0-9-]*)/g),
+      ([, bracket, flag]) => [flag ?? "", bracket !== undefined] as const
+    )
+  )
+
+/** The usage lines of the CLI section, keyed by command: `ntk socrata query --domain ...`. */
+const usageLines = (reference: string) => {
+  const block = reference.slice(reference.indexOf("## CLI")).match(/```text\n([\s\S]*?)```/)
+  const lines = (block?.[1] ?? "").split("\n").filter((line) => line.startsWith("ntk "))
+  return new Map(
+    lines.map((line) => {
+      const words = line.split(/\s+/)
+      const end = words.findIndex((word) => !/^[a-z][a-z0-9-]*$/.test(word))
+      return [(end === -1 ? words : words.slice(0, end)).join(" "), typedFlags(line)] as const
+    })
+  )
 }
 
 /** What each public module must export: the names the docs teach. */
@@ -92,6 +154,25 @@ const documentedExports: Readonly<Record<string, ReadonlyArray<string>>> = {
     "yearMonthRange",
     "SoqlError"
   ],
+  "@nyc-transit-kit/soda3/testing/TestHttpClient": [
+    "TestHttpClient",
+    "layer",
+    "requests",
+    "failNext",
+    "UnhandledRequest",
+    "ConformanceFailure"
+  ],
+  "@nyc-transit-kit/soda3/testing/TestSoda3": ["handler", "layer", "conformance"],
+  "@nyc-transit-kit/soda3/testing/Samples": [
+    "authenticationRequired",
+    "invalidAppToken",
+    "noSuchColumn",
+    "exportTypeUnavailable",
+    "discardWithPaging",
+    "catalogSearchResponse",
+    "discoveryDomainNotFound",
+    "discoveryNoResults"
+  ],
   "@nyc-transit-kit/mta": [
     "BusTime",
     "ElevatorEscalator",
@@ -114,6 +195,20 @@ const documentedExports: Readonly<Record<string, ReadonlyArray<string>>> = {
   "@nyc-transit-kit/mta/ElevatorEscalator": ["feeds", "fetchRows", "Outage", "Equipment"],
   "@nyc-transit-kit/mta/BusTime": ["feeds", "fetchJson"],
   "@nyc-transit-kit/mta/MtaOpenData": ["domain", "datasets", "CatalogRow"],
+  "@nyc-transit-kit/mta/testing/TestMta": ["handler", "layer", "conformance"],
+  "@nyc-transit-kit/mta/testing/Samples": [
+    "mtaOpenDataCatalogRows",
+    "elevatorOutageRows",
+    "elevatorEquipmentRows",
+    "statenIslandRailwayFeed",
+    "lirrAlertsFeed",
+    "mtaFeedNoSuchKey",
+    "mtaGatewayForbidden",
+    "gtfsStaticAccessDenied",
+    "gtfsStaticHeadHeaders",
+    "gtfsStaticZipStart",
+    "busTimeKeyRequired"
+  ],
   "@nyc-transit-kit/nyc-open-data": ["NycDot", "NycOpenData"],
   "@nyc-transit-kit/nyc-open-data/NycDot": [
     "datasets",
@@ -122,17 +217,17 @@ const documentedExports: Readonly<Record<string, ReadonlyArray<string>>> = {
     "TrafficVolumeRow"
   ],
   "@nyc-transit-kit/nyc-open-data/NycOpenData": ["domain", "datasets"],
-  "@nyc-transit-kit/fixtures": ["HttpTest", "Samples"],
-  "@nyc-transit-kit/fixtures/HttpTest": ["layer", "soda3", "requests", "Requests"],
-  "@nyc-transit-kit/fixtures/Samples": [
+  "@nyc-transit-kit/nyc-open-data/testing/Samples": [
     "trafficSpeedRows",
-    "soda3AuthenticationRequired",
-    "statenIslandRailwayFeed",
-    "lirrAlertsFeed"
+    "busLaneRows",
+    "trafficVolumeRows",
+    "trafficSpeedQueensCount",
+    "trafficSpeedCount",
+    "trafficSpeedCsv"
   ],
   "@nyc-transit-kit/cli": ["Cli", "Envelope", "ReleaseManifest"],
-  "@nyc-transit-kit/cli/Cli": ["run", "command"],
-  "@nyc-transit-kit/cli/Envelope": ["Envelope", "ApiFamily", "schemaVersion"],
+  "@nyc-transit-kit/cli/Cli": ["run", "command", "builtIns"],
+  "@nyc-transit-kit/cli/Envelope": ["Envelope", "ErrorCode", "Issue", "ApiFamily", "schemaVersion"],
   "@nyc-transit-kit/cli/ReleaseManifest": ["ReleaseManifest", "Artifact"]
 }
 
@@ -229,14 +324,80 @@ describe("API reference", () => {
   it("documents the CLI's environment variables", async () => {
     const variables = await cliEnvironmentVariables()
     expect(variables).toContain("SOCRATA_APP_TOKEN")
+    expect(variables).toContain("OTEL_TRACES_EXPORTER")
     const missing: Array<string> = []
-    for (const source of ["README.md", "docs/api-reference.md"]) {
+    for (const source of ["apps/cli/README.md", "docs/api-reference.md"]) {
       const text = await read(source)
       for (const variable of variables) {
         if (!text.includes(variable)) missing.push(`${source}: ${variable}`)
       }
     }
     expect(missing).toEqual([])
+  })
+
+  it("documents every command, flag and environment variable", async () => {
+    const reference = await read("docs/api-reference.md")
+    const usage = usageLines(reference)
+    const globals = typedFlags(firstColumn(reference, "| Global flag | Effect |").join(" "))
+    const variables = firstColumn(reference, "| Environment variable | Read by |").join(" ")
+    const specs = commandSpecs()
+    // One usage line per command that runs, and none for a command ntk does not have.
+    expect([...usage.keys()].toSorted()).toEqual(
+      specs
+        .filter((spec) => spec.subcommands.length === 0)
+        .map((spec) => spec.path.join(" "))
+        .toSorted()
+    )
+
+    const problems = new Set<string>()
+    const globalFlags = new Set<string>()
+    for (const spec of specs) {
+      const name = spec.path.join(" ")
+      const line = usage.get(name)
+      const local = new Set<string>()
+      for (const flag of spec.flags) {
+        const long = `--${flag.name}`
+        if (flag.scope._tag === "Global") {
+          for (const typed of [long, ...flag.aliases.map((alias) => `-${alias}`)]) {
+            globalFlags.add(typed)
+            if (!globals.has(typed)) problems.add(`the Global flag table lacks ${typed}`)
+          }
+        } else {
+          local.add(long)
+          // A flag with a default or an environment variable to fall back on can be left out.
+          const optional = !flag.required || flag.fallbacks.length > 0
+          const bracketed = line?.get(long)
+          if (bracketed === undefined) {
+            problems.add(`${name}: its usage line lacks ${long}`)
+          } else if (bracketed !== optional) {
+            problems.add(`${name}: ${long} is ${optional ? "optional" : "required"}`)
+          }
+        }
+        if (flag.fallbacks.some((fallback) => fallback._tag === "Config")) {
+          const variable = Context.getOption(flag.annotations, EnvVar)
+          if (Option.isNone(variable)) {
+            problems.add(`${name}: ${long} falls back to Config with no EnvVar annotation`)
+          } else if (!variables.includes(variable.value)) {
+            problems.add(`the Environment variable table lacks ${variable.value}`)
+          }
+        }
+      }
+      for (const typed of line?.keys() ?? []) {
+        if (!local.has(typed)) problems.add(`${name}: its usage line names ${typed}`)
+      }
+    }
+    for (const typed of globals.keys()) {
+      if (!globalFlags.has(typed)) problems.add(`the Global flag table lists ${typed}`)
+    }
+    expect([...problems]).toEqual([])
+  })
+
+  it("lists exactly the error codes the envelope allows", async () => {
+    const reference = await read("docs/api-reference.md")
+    const documented = firstColumn(reference, "| Error code | Cause |").flatMap((cell) =>
+      Array.from(cell.matchAll(/`([a-z-]+)`/g), (match) => match[1] ?? "")
+    )
+    expect(documented.toSorted()).toEqual(ErrorCode.literals.toSorted())
   })
 
   it("links the provider coverage policy from public docs", async () => {

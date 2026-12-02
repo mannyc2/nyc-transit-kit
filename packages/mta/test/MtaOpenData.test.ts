@@ -1,8 +1,8 @@
 import { expect, it } from "@effect/vitest"
-import * as Samples from "@nyc-transit-kit/fixtures/Samples"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as MtaOpenData from "../src/MtaOpenData"
+import * as Samples from "../src/testing/Samples"
 
 it.effect("catalog rows decode, published and planned alike", () =>
   Effect.gen(function* () {

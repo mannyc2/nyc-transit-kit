@@ -1,0 +1,4 @@
+[install]
+# An install takes only versions published at least 3 days ago (the value is in
+# seconds), so a hijacked release has time to be found and pulled first.
+minimumReleaseAge = 259200

@@ -14,9 +14,9 @@ against the providers' own catalogs.
 - **Direct feeds**: official feeds outside Socrata, by name: GTFS static zips,
   GTFS-realtime, elevator and escalator JSON, and Bus Time.
 - **Typed rows**: the schemas behind curated datasets and JSON feeds, each
-  checked against real responses in `@nyc-transit-kit/fixtures`. They describe
-  the provider's own columns and add no meaning of their own: no severity,
-  reliability, route impact or scores.
+  checked against real responses in each package's `testing/Samples`. They
+  describe the provider's own columns and add no meaning of their own: no
+  severity, reliability, route impact or scores.
 
 ## Matrix
 
@@ -44,7 +44,7 @@ datasets. Generic access reaches the rest. The coverage check reports the gap
 as `missingIds`. Counts are never kept by hand in docs.
 
 A dataset joins a curated list only with its row schema and a real sample in
-`@nyc-transit-kit/fixtures` that the schema decodes.
+its package's `testing/Samples` that the schema decodes.
 
 ## Checking Coverage
 

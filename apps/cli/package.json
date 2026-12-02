@@ -28,8 +28,5 @@
   },
   "publishConfig": {
     "access": "public"
-  },
-  "devDependencies": {
-    "@nyc-transit-kit/fixtures": "0.3.0"
   }
 }

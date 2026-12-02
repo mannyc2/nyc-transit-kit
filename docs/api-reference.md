@@ -10,8 +10,8 @@ export const queens = Soql.eq("borough", "Queens")
 ```
 
 A package root re-exports its modules as namespaces
-(`import { Soql } from "@nyc-transit-kit/soda3"`); import subpaths so bundlers
-keep only what you use. For what is curated and why, see
+(`import { Soql } from "@nyc-transit-kit/soda3"`), except its
+[test kits](#test-kits); import subpaths so bundlers keep only what you use. For what is curated and why, see
 [Provider coverage](provider-coverage.md).
 
 Conventions that hold everywhere:
@@ -22,8 +22,9 @@ Conventions that hold everywhere:
   `Effect.retry` and `Effect.timeout` where you run it.
 - Failures are typed: `HttpClientError` for transport and status failures,
   `SocrataError` with Socrata's own sentence, `DatasetNotFound`, `SoqlError`,
-  `SchemaError` for a response that does not match its schema, and
-  `GtfsRealtimeDecodeError`.
+  `HttpBodyError` for a SODA3 request body that breaks its schema (refused
+  before anything is sent), `SchemaError` for a response that does not match
+  its schema, and `GtfsRealtimeDecodeError`.
 - Nothing reads the environment. Tokens and keys are `Redacted` values you
   pass in.
 
@@ -157,12 +158,14 @@ What every Socrata API shares.
 
 | Export | What it does |
 | --- | --- |
-| `SocrataDomain`, `SocrataDatasetId`, `IsoDate` | Branded, checked strings. Use `.make` for literals and decode user input. |
+| `SocrataDomain`, `SocrataDatasetId`, `IsoDate` | Branded, checked strings. Use `.make` for literals and decode user input. `SocrataDomain` refuses IP addresses. |
 | `DatasetRef` | `{ domain, datasetId }`. |
 | `datasetUrl(ref)` | `https://{domain}/d/{datasetId}`, the dataset's page. |
 | `SocrataError` | `status`, `code` when Socrata sent one, and `message`: Socrata's sentence, or "Socrata answered HTTP {status}". |
 | `filterStatusOk(response)` | Passes 2xx responses and fails the rest with a `SocrataError` that keeps Socrata's sentence. |
 | `FloatingTimestamp`, `MultiLineString`, `SocrataErrorBody` | Schemas. |
+| `NumberText` | Numeric text, such as `"58.4"`, as a number. Blank and padded cells fail, where `Schema.FiniteFromString` reads them as numbers. |
+| `floatingIn(zone)` | A floating timestamp as a zoned `DateTime`, read as wall time in `zone`. In the hour repeated when clocks go back, the earlier instant wins. |
 
 ### `@nyc-transit-kit/soda3`
 
@@ -172,14 +175,16 @@ as namespaces.
 ## @nyc-transit-kit/mta
 
 MTA feeds served by the MTA, and MTA datasets on NYS Open Data. Each feed table
-is indexed by name, and each entry has a `title` and a `url`.
+is indexed by name, and each entry has a `title` and a `url`. A refusal fails
+with `HttpClientError`; when the API gateway or Bus Time says why, such as
+"Forbidden" or "API key required.", that sentence is its description.
 
 ### `@nyc-transit-kit/mta/GtfsStatic`
 
 | Export | What it does |
 | --- | --- |
 | `feeds` | `subway-regular`, `subway-supplemented`, `lirr`, `metro-north`, five borough bus feeds and `mta-bus-company`. Each has a `mode`. |
-| `probe(url)` | `HEAD` a GTFS zip: `url`, `contentType`, `contentLength`, `lastModified` and `etag`, each `null` when absent. |
+| `probe(url)` | `HEAD` a GTFS zip: `url`, `contentType`, `contentLength`, `lastModified` and `etag`, each `null` when absent. `contentLength` is also `null` when the header is not a byte count. |
 | `stream(url)` | The zip as a byte stream. |
 | `Feed`, `FeedName` | Types. |
 
@@ -192,7 +197,7 @@ is indexed by name, and each entry has a `title` and a `url`.
 | `decode(bytes)` | Fails with `GtfsRealtimeDecodeError` unless the bytes are a FeedMessage. The MTA answers a wrong feed path with HTTP 200 and an XML error, so decoding is the check. |
 | `summarize(message)` | Version, incrementality, header timestamp, and counts of entities, trip updates, vehicles and alerts. |
 | `toJson(message)` | The message as plain JSON: 64-bit integers become numbers, enums become names. |
-| `capture(feed, url)` | The raw bytes and a `CaptureManifest`: feed, URL, byte length, SHA-256 and capture time. Requires `Crypto`. Fails unless the bytes decode. |
+| `capture(feed, url)` | The raw bytes and a `CaptureManifest`: feed, URL, byte length, SHA-256 and capture time. The URL hides userinfo, the `key` parameter and the parameters `UrlParams.CurrentRedactedNames` names. Requires `Digest` (`effect/crypto/Digest`). Fails unless the bytes decode. |
 | `CaptureManifest` | Schema of the manifest. |
 | `GtfsRealtimeDecodeError`, `FeedMessage`, `Feed`, `FeedName` | The error, the message type from `gtfs-realtime-bindings`, and types. |
 
@@ -222,7 +227,7 @@ export const alertCounts = Effect.forEach(
 | Export | What it does |
 | --- | --- |
 | `feeds` | `vehicle-monitoring` and `stop-monitoring`. |
-| `fetchJson(name, key, query?)` | Bus Time SIRI JSON, not modelled. `key` is `Redacted` and travels as a query parameter, as Bus Time requires; without one Bus Time answers 401. |
+| `fetchJson(name, key, query?)` | Bus Time SIRI JSON, not modelled. `key` is `Redacted` and travels as a query parameter, as Bus Time requires; spans show it as `REDACTED`. Without one Bus Time answers 401. |
 | `FeedName` | Type. |
 
 ### `@nyc-transit-kit/mta/MtaOpenData`
@@ -250,10 +255,13 @@ NYC Open Data, `data.cityofnewyork.us`, NYC DOT included.
 | `TrafficSpeedRow`, `BusLaneRow`, `TrafficVolumeRow` | Row schemas. |
 | `DatasetName` | Type. |
 
-Socrata sends numbers as text and leaves null cells out of a row. The row
-schemas follow the columns as each portal declares them, and a column is
-required only when every row of a 500-row sample had it. The system columns
-SODA3 adds to each row are not part of the schemas, so decoding drops them.
+Socrata sends numbers as text and leaves null cells out of a row. Numeric
+columns decode with `NumberText`, so a blank cell fails, and ids such as
+`segmentid` stay text. Timestamps stay `FloatingTimestamp` text; `floatingIn`
+reads them as instants. The row schemas follow the columns as each portal
+declares them, and a column is required only when every row of a 500-row
+sample had it. The system columns SODA3 adds to each row are not part of the
+schemas, so decoding drops them.
 
 ```ts
 import * as NycDot from "@nyc-transit-kit/nyc-open-data/NycDot"
@@ -282,42 +290,65 @@ export const october = Dataset.stream(NycDot.datasets["traffic-speeds"], {
 
 The root re-exports `NycDot` and `NycOpenData` as namespaces.
 
-## @nyc-transit-kit/fixtures
+## Test kits
 
-For your tests. See [Testing](testing.md) for how they fit together.
+For your tests. Each package ships its kit under `testing/`, and no package
+root re-exports one, so production code never loads it. Every kit is
+`@stability unstable`, since 0.4.0: a fake changes in a patch release when its
+provider changes. See [Testing](testing.md) for how they fit together.
 
-### `@nyc-transit-kit/fixtures/Samples`
-
-Real responses, cut down to a few rows. Each export says when it was captured.
-
-- Rows: `trafficSpeedRows`, `trafficVolumeRows`, `busLaneRows`,
-  `mtaOpenDataCatalogRows` (SODA3 answers, system columns included),
-  `elevatorOutageRows`, `elevatorEquipmentRows`.
-- SODA3 beyond rows: `trafficSpeedQueensCount` and `trafficSpeedCount` (counts
-  arrive as text) and `trafficSpeedCsv` (an `export.csv`).
-- Socrata: `catalogSearchResponse`, `discoveryNoResults` (what Discovery sends
-  for an unknown id), `discoveryDomainNotFound`, `soda3AuthenticationRequired`
-  (the 403 SODA3 sends without a token), `soda3InvalidAppToken` (the 403 for
-  a wrong one), `soda3NoSuchColumn` (a 400 query error),
-  `soda3ExportTypeUnavailable` (the 406 for `json` and `geojson` exports) and
-  `soda3DiscardWithPaging` (the 400 for paging without ordering).
-- MTA: `statenIslandRailwayFeed` and `lirrAlertsFeed` (GTFS-realtime bytes),
-  `mtaFeedNoSuchKey` (the HTTP 200 XML a wrong feed path gets),
-  `mtaGatewayForbidden`, `gtfsStaticHeadHeaders`, `gtfsStaticZipStart`,
-  `gtfsStaticAccessDenied` and `busTimeKeyRequired`.
-
-### `@nyc-transit-kit/fixtures/HttpTest`
+### `@nyc-transit-kit/soda3/testing/TestHttpClient`
 
 | Export | What it does |
 | --- | --- |
-| `layer(handler)` | An `HttpClient` that answers each request with `handler`, which returns a web `Response` or an Effect of one, plus the `Requests` it records. |
-| `soda3(handler)` | `layer`, except that it refuses what SODA3 refuses, with SODA3's real answers: query and export without `X-App-Token` get the 403, `export.json` and `export.geojson` the 406, and paging with `orderingSpecifier: "discard"` the 400. |
+| `layer(...handlers)` | An `HttpClient` that runs the real client pipeline and answers each request with the first handler that answers it, plus the `TestHttpClient` that records it. A handler returns a web `Response`, an Effect of one, or `undefined` to pass. A request no handler answers dies with `UnhandledRequest`, so it is never retried. |
 | `requests` | Every request sent so far, oldest first. |
-| `Requests`, `SentRequest`, `Handler` | The recording service and types. A `SentRequest` has `method`, `url` (a `URL`), `headers` and `body` (parsed JSON, text, or `undefined`). |
+| `failNext(...faults)` | Queues faults for the next requests, one each, in order: `Respond` answers with its `response`, `Disconnect` fails with a `TransportError`, and `Stall` never answers, so your timeout fires once the `TestClock` passes it. Every request is recorded, faulted or not. |
+| `TestHttpClient`, `SentRequest`, `Handler`, `Fault` | The service holding the request log and the fault queue, and the types. A `SentRequest` has `method`, `url` (a `URL`), `headers` and `body` (parsed JSON, text, or `undefined`). |
+| `UnhandledRequest`, `ConformanceFailure` | The defect for a request no handler answered, and the failure of a `conformance` rule, with its `rule`, `expected` and `actual`. |
 
-### `@nyc-transit-kit/fixtures`
+### `@nyc-transit-kit/soda3/testing/TestSoda3`
 
-The root re-exports `HttpTest` and `Samples` as namespaces.
+| Export | What it does |
+| --- | --- |
+| `handler(options?)` | A `TestHttpClient` handler that answers like SODA3 and Discovery, with Socrata's real answers: SODA3 without `X-App-Token` gets the 403, `export.json` and `export.geojson` the 406, and paging with `orderingSpecifier: "discard"` the 400. `query.json` on a dataset in `datasets` gets its rows, or the 1-indexed page asked for; it runs no SoQL. A Discovery search gets the `catalog` entries on its `domains` and `ids`. Anything else passes. |
+| `layer(options?)` | `TestHttpClient.layer(handler(options))`. |
+| `conformance(target)` | The rules SODA3 and Discovery obey, as Effects keyed by rule name, each failing with a `ConformanceFailure`. Run them against `layer()` in your tests, or against the live API with a `target` of `domain`, `dataset` and `appToken`. |
+| `Options`, `CatalogEntry`, `Target`, `Rule` | The types. |
+
+### `@nyc-transit-kit/soda3/testing/Samples`
+
+Socrata's answers, cut down: `catalogSearchResponse`, `discoveryNoResults`
+(what Discovery sends for an unknown id), `discoveryDomainNotFound`,
+`authenticationRequired` (the 403 SODA3 sends without a token),
+`invalidAppToken` (the 403 for a wrong one), `noSuchColumn` (a 400 query
+error), `exportTypeUnavailable` (the 406 for `json` and `geojson` exports) and
+`discardWithPaging` (the 400 for paging without ordering).
+
+### `@nyc-transit-kit/nyc-open-data/testing/Samples`
+
+NYC DOT answers from SODA3, system columns included: `trafficSpeedRows`,
+`trafficVolumeRows` and `busLaneRows`, `trafficSpeedQueensCount` and
+`trafficSpeedCount` (counts arrive as text) and `trafficSpeedCsv` (an
+`export.csv`).
+
+### `@nyc-transit-kit/mta/testing/TestMta`
+
+| Export | What it does |
+| --- | --- |
+| `handler(options?)` | A `TestHttpClient` handler that answers like the MTA. It serves each feed in `gtfsRealtime`, `elevatorEscalator` and `gtfsStatic` at its URL, by feed name; a known feed they leave out passes. The rest gets the MTA's own answers: a gateway path with no feed behind it gets HTTP 200 with S3's `NoSuchKey` XML, the gateway refuses HEAD and the routes it does not serve with 403, the static bucket answers a missing zip with 403 and S3's `AccessDenied` XML, and Bus Time answers a request without a `key` with 401. |
+| `layer(options?)` | `TestHttpClient.layer(handler(options))`. |
+| `conformance()` | The MTA's refusals, as Effects keyed by rule name, each failing with a `ConformanceFailure`. None downloads a feed. |
+| `Options`, `StaticZip`, `Rule` | The types. A `StaticZip` holds the `headers` a HEAD answers with and the `bytes` a GET sends. |
+
+### `@nyc-transit-kit/mta/testing/Samples`
+
+The MTA's answers, cut down: `statenIslandRailwayFeed` and `lirrAlertsFeed`
+(GTFS-realtime bytes), `elevatorOutageRows`, `elevatorEquipmentRows`,
+`mtaOpenDataCatalogRows` (a SODA3 answer, system columns included),
+`mtaFeedNoSuchKey` (the HTTP 200 XML a wrong feed path gets),
+`mtaGatewayForbidden`, `gtfsStaticHeadHeaders`, `gtfsStaticZipStart`,
+`gtfsStaticAccessDenied` and `busTimeKeyRequired`.
 
 ## @nyc-transit-kit/cli
 
@@ -327,16 +358,18 @@ The app. Its modules let you drive the CLI from code and read what it prints.
 
 | Export | What it does |
 | --- | --- |
-| `run(args)` | One CLI run as an Effect. It needs an `HttpClient` and Bun's platform services; the binary provides `FetchHttpClient.layer` and `BunServices.layer`. |
+| `run(args)` | One CLI run as an Effect. It needs an `HttpClient`, Bun's platform services and a `Digest`; the binary provides `FetchHttpClient.layer`, `BunServices.layer`, `BunCrypto.layerDigest` and its opt-in OpenTelemetry export. |
 | `command` | The `effect/cli` command tree. |
+| `builtIns` | The built-in global flags `run` accepts: `--help`, `--version` and `--log-level`. Pass them with `command` to `CommandSpec.resolve` (`effect/cli/CommandSpec`) to list every command and flag. |
 
 ### `@nyc-transit-kit/cli/Envelope`
 
 | Export | What it does |
 | --- | --- |
 | `Envelope` | Schema of what `ntk --json` prints: `{ ok: true, data, meta }` or `{ ok: false, error, meta }`. |
-| `Meta`, `ErrorDetail`, `ApiFamily` | Its parts. |
-| `schemaVersion` | `0.2.0`. It changes whenever the envelope or an error code changes. |
+| `Meta`, `ErrorDetail`, `Issue`, `ApiFamily` | Its parts. |
+| `ErrorCode` | The closed table of error codes below. An envelope with any other code fails to decode. |
+| `schemaVersion` | `0.3.0`, which added the `internal-error` code, closed `code` to `ErrorCode` and added `issues`. It changes whenever the envelope or an error code changes. |
 
 ```ts
 import * as Envelope from "@nyc-transit-kit/cli/Envelope"
@@ -345,6 +378,11 @@ import * as Schema from "effect/Schema"
 // Read what `ntk --json` printed.
 export const readEnvelope = Schema.decodeUnknownEffect(Schema.fromJsonString(Envelope.Envelope))
 ```
+
+The same contract as JSON Schema (draft 2020-12), for tools outside Effect, is
+[`apps/cli/schema/envelope.schema.json`](../apps/cli/schema/envelope.schema.json).
+It is generated from `Envelope` by `bun run apps/cli/scripts/schema.ts`, and a
+test fails when the two differ.
 
 ### `@nyc-transit-kit/cli/ReleaseManifest`
 
@@ -360,20 +398,41 @@ The root re-exports `Cli`, `Envelope` and `ReleaseManifest` as namespaces.
 ## CLI
 
 ```text
-ntk socrata query --domain <domain> --dataset <id> --select <soql>
-ntk socrata export --domain <domain> --dataset <id> --output <file>
-ntk socrata range-probe --domain <domain> --dataset <id> --range-end <n>
+ntk socrata query --domain <domain> --dataset <id> --select <soql> [--app-token <token>]
+ntk socrata export --domain <domain> --dataset <id> --output <file> [--format csv] [--app-token <token>]
+ntk socrata range-probe --domain <domain> --dataset <id> --range-end <n> [--format csv] [--app-token <token>]
 ntk catalog search --domain <domain> --query <text> [--limit <n>]
 
 ntk nyc-open-data catalog search --query <text> [--limit <n>]
-ntk nyc-open-data dataset list | info | query | export   --dataset <id>
-ntk nyc-dot dataset list | info | query | export         --name <dataset>
-ntk mta open-data dataset list | info | query | export   --dataset <id>
+ntk nyc-open-data dataset list
+ntk nyc-open-data dataset info --dataset <id>
+ntk nyc-open-data dataset query --dataset <id> --select <soql> [--app-token <token>]
+ntk nyc-open-data dataset export --dataset <id> --output <file> [--format csv] [--app-token <token>]
 
-ntk mta gtfs-static list | probe | fetch       --feed <name> [--url <mirror>] [--output <file>]
-ntk mta gtfs-rt list | probe | decode | capture --feed <name> [--url <mirror>] [--output <file> --manifest-output <file>]
+ntk nyc-dot dataset list
+ntk nyc-dot dataset info --name <dataset>
+ntk nyc-dot dataset query --name <dataset> --select <soql> [--app-token <token>]
+ntk nyc-dot dataset export --name <dataset> --output <file> [--format csv] [--app-token <token>]
+
+ntk mta open-data dataset list
+ntk mta open-data dataset info --dataset <id>
+ntk mta open-data dataset query --dataset <id> --select <soql> [--app-token <token>]
+ntk mta open-data dataset export --dataset <id> --output <file> [--format csv] [--app-token <token>]
+
+ntk mta gtfs-static list
+ntk mta gtfs-static probe --feed <name> [--url <mirror>]
+ntk mta gtfs-static fetch --feed <name> --output <file> [--url <mirror>]
+ntk mta gtfs-rt list
+ntk mta gtfs-rt probe --feed <name> [--url <mirror>]
+ntk mta gtfs-rt decode --feed <name> [--url <mirror>]
+ntk mta gtfs-rt capture --feed <name> --output <file> --manifest-output <file> [--url <mirror>]
 ntk mta elevator-escalator --feed <name>
+
+ntk completions --shell <bash|zsh|fish>
 ```
+
+Flags in brackets may be left out. `tests/docs/api-reference.test.ts` checks
+these lines and the tables below against the command tree.
 
 `query`, `export` and `range-probe` take `--app-token`, which defaults to
 `SOCRATA_APP_TOKEN`. `--select` is required and takes a full SoQL query, or
@@ -382,9 +441,12 @@ default limit, so a query without `LIMIT` returns every matching row. Exports
 are CSV. Every `export` and `range-probe` still takes 0.2's `--format`, but only
 as `csv`, the default: on 2026-11-01 SODA3 refused `json` and `geojson` with a
 406, so the CLI refuses them as `invalid-option` before sending anything.
-`info` reads the catalog and needs no token. `gtfs-rt probe` counts what a feed holds; `decode` prints every
+`--limit` must be positive and `--range-end` 0 or more; any other value is
+`invalid-option`, refused before a request. `info` reads the catalog and needs
+no token. `gtfs-rt probe` counts what a feed holds; `decode` prints every
 entity. `range-probe` asks for bytes `0..N` of an export: `receivedBytes` above
-`requestedBytes` means the server ignored the range.
+`requestedBytes` means the server ignored the range. `completions` prints a
+shell completion script; with `--json`, the script is the envelope's `data`.
 
 | Global flag | Effect |
 | --- | --- |
@@ -392,27 +454,49 @@ entity. `range-probe` asks for bytes `0..N` of an export: `receivedBytes` above
 | `--dry-run` | Print the requests the command would send, token redacted, and send none. Nothing is written. |
 | `--help`, `-h` | Help. With `--json`, the help text arrives inside the envelope. |
 | `--version`, `-v` | Version. With `--json`: version, schema version, commit and build target. |
+| `--log-level <level>` | Lowest level of log line written to stderr: `all`, `trace`, `debug`, `info`, `warn`, `error`, `fatal` or `none`. |
 
 An envelope is either `{ ok: true, data, meta }` or
-`{ ok: false, error: { code, message }, meta }`, where `meta` holds `apiFamily`,
-`generatedAt` and `schemaVersion`. The process exits 0 on success and 1 on
-failure. Transient failures (network, 408, 429, 5xx) are retried twice with
-exponential backoff from 250 ms, waiting at least as long as `Retry-After` asks.
+`{ ok: false, error: { code, message, issues? }, meta }`, where `meta` holds
+`apiFamily`, `generatedAt` and `schemaVersion`. An `unexpected-response` error
+also carries `issues`, one `{ path, message }` per failure, where `path` is a
+JSON Pointer into the response: `/1/equipmentno` is the second row's
+`equipmentno`. The process exits 0 on success and 1 on failure, a command that
+dies included. Logs go to stderr. A transient failure (network, timeout, 408,
+429, 5xx) is retried twice, after a jittered exponential backoff from 250 ms,
+so a call sends at most three requests. A `Retry-After` of up to 60 s is
+honoured; a longer one fails the run at once with the provider's answer. Each
+attempt gets 30 s to answer and a whole call 2 minutes. A response body that
+sends nothing for 30 s fails the run with `network-error`.
 
 | Error code | Cause |
 | --- | --- |
 | `socrata-error` | Socrata refused the request; the message is Socrata's. |
 | `dataset-not-found` | The catalog has no such public dataset on that domain. |
 | `http-status` | A non-Socrata provider answered with a non-2xx status. |
-| `network-error` | The request did not complete. |
+| `network-error` | The request did not complete, or took too long: no answer in time, or a body that stopped sending. |
 | `invalid-url`, `request-encode-error`, `response-decode-error`, `empty-response` | The other `HttpClientError` reasons. |
-| `unexpected-response` | The response did not match its schema. |
+| `unexpected-response` | The response did not match its schema; `issues` says where. |
 | `not-gtfs-realtime` | The bytes are not a GTFS-realtime FeedMessage. |
 | `file-error` | Reading or writing a file failed. |
 | `missing-option`, `missing-argument`, `invalid-option`, `unknown-option`, `duplicate-option`, `unexpected-argument` | The arguments did not parse. |
 | `unknown-command`, `missing-command` | No such command, or a command group without a subcommand. |
 | `command-failed` | A command reported its own failure. |
+| `internal-error` | A bug in ntk: a command died instead of failing. The log on stderr has the details. |
 
 | Environment variable | Read by |
 | --- | --- |
 | `SOCRATA_APP_TOKEN` | The CLI only, as the default for `--app-token`. |
+| `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | The CLI's OpenTelemetry export: `otlp` exports that signal, if an endpoint is set too. Unset, nothing is exported. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector's base URL; the CLI adds `/v1/traces`, `/v1/metrics` or `/v1/logs`. `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` gives one signal's full URL. |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf`, the default, or `http/json`. Effect has no gRPC exporter. |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Headers sent with every export, such as `authorization=Bearer%20...`; `OTEL_EXPORTER_OTLP_<SIGNAL>_HEADERS` for one signal. |
+| `OTEL_SDK_DISABLED` | `true` turns every export off. |
+
+Compression, timeouts and batching follow the other standard variables:
+`OTEL_EXPORTER_OTLP_COMPRESSION`, `OTEL_EXPORTER_OTLP_TIMEOUT`, their
+per-signal forms, `OTEL_BSP_*`, `OTEL_BLRP_*` and `OTEL_METRIC_EXPORT_*`.
+Exports use their own client, outside the retries, timeouts and `--dry-run`.
+A malformed variable turns export off with a warning on stderr, and the
+command runs as usual. Spans name datasets and feeds, never tokens or keys,
+and providers never receive trace headers.

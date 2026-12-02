@@ -30,7 +30,7 @@ them. Each fact carries the date it was checked. Coverage policy is in
   - 2026-11-01: with a token, `query.json` answered every query with a bare
     JSON array of rows, never `{ rows }`. Numbers arrive as text and null cells
     are left out, as on Socrata's public row API: the rows behind the samples in
-    `@nyc-transit-kit/fixtures` matched value for value. Each row, projections
+    `@nyc-transit-kit/nyc-open-data/testing/Samples` matched value for value. Each row, projections
     included, ends with the system columns `:id`, `:version`, `:created_at` and
     `:updated_at`, unless the body sets `includeSystem` or `includeSynthetic` to
     false. Aggregates carry none: `count(*)` came back as

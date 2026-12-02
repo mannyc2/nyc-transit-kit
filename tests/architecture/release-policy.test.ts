@@ -1,9 +1,10 @@
-import { join } from "node:path"
+import { readdir } from "node:fs/promises"
+import { basename, dirname, join } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
-import ts from "typescript"
 import { classifyReleaseState } from "../../scripts/check-release-remote-state"
 import {
+  codeFiles,
   dependencyGroups,
   expectedEffectPeerRange,
   expectedEffectToolingVersions,
@@ -35,25 +36,24 @@ describe("release policy", () => {
 
   it("runs the Effect language service over the whole workspace", async () => {
     const { scripts } = await readManifest(rootPath)
-    // tsconfig.json has comments, so TypeScript reads it.
-    const tsconfig = ts.readConfigFile(join(rootPath, "tsconfig.json"), ts.sys.readFile)
-    const plugins: ReadonlyArray<{ readonly name?: string }> =
-      tsconfig.config?.compilerOptions?.plugins ?? []
+    // tsconfig.json has comments; TypeScript 7 has no JS API, so Bun reads it as JSONC.
+    const tsconfig = Bun.JSONC.parse(await Bun.file(join(rootPath, "tsconfig.json")).text()) as {
+      readonly compilerOptions?: { readonly plugins?: ReadonlyArray<{ readonly name?: string }> }
+    }
+    const plugins = tsconfig.compilerOptions?.plugins ?? []
     const offenders: Array<string> = []
 
     // The installed effect package, with its AGENTS.md and source, is the API reference.
-    if (!scripts?.prepare?.includes("effect-language-service patch")) {
-      offenders.push("root prepare script must patch TypeScript with Effect diagnostics")
-    }
-    if (!scripts?.check?.includes("bun run check:effect")) {
-      offenders.push("root check script must run Effect language service diagnostics")
-    }
-    if (
-      !scripts?.["check:effect"]?.includes(
-        "effect-language-service diagnostics --project tsconfig.json"
+    if (!scripts?.prepare?.includes("effect-tsgo patch --oxlint")) {
+      offenders.push(
+        "root prepare script must patch TypeScript and Oxlint with the Effect integration"
       )
-    ) {
-      offenders.push("check:effect must run project-wide Effect diagnostics")
+    }
+    if (!scripts?.check?.includes("bun run check:lint")) {
+      offenders.push("root check script must run the Effect Oxlint rules")
+    }
+    if (!scripts?.["check:lint"]?.includes("effect-tsgo oxlint --type-aware")) {
+      offenders.push("check:lint must run type-aware Oxlint with the Effect rules")
     }
     if (!plugins.some((plugin) => plugin.name === "@effect/language-service")) {
       offenders.push("tsconfig.json must enable @effect/language-service")
@@ -130,6 +130,41 @@ describe("release policy", () => {
     expect(offenders).toEqual([])
   })
 
+  it("pins every workflow action to a commit, with its tag in a comment", async () => {
+    // A tag can be moved to other code after review; a commit cannot. A local action has no ref.
+    const pinned = /^(?:\.\/\S+|[\w.-]+\/[\w./-]+@[0-9a-f]{40} # v?\d+(?:\.\d+)*)$/
+    const directory = join(rootPath, ".github/workflows")
+    const uses: Array<{ readonly workflow: string; readonly action: string }> = []
+    for (const workflow of await readdir(directory)) {
+      const text = await Bun.file(join(directory, workflow)).text()
+      for (const [, action = ""] of text.matchAll(/^\s*(?:-\s+)?uses:\s*(.*?)\s*$/gm)) {
+        uses.push({ workflow, action })
+      }
+    }
+    expect(uses.length).toBeGreaterThan(0)
+    expect(
+      uses
+        .filter(({ action }) => !pinned.test(action))
+        .map(({ workflow, action }) => `${workflow}: uses ${action}`)
+    ).toEqual([])
+  })
+
+  it("runs every kit's conformance rules against the live providers each night", async () => {
+    const workflow = await Bun.file(join(rootPath, ".github/workflows/nightly.yml")).text()
+    const script = await Bun.file(join(rootPath, "scripts/conformance-live.ts")).text()
+    const kits: Array<string> = []
+    for (const workspace of workspaces) {
+      for (const file of await codeFiles(workspace, ["src/testing"])) {
+        if (/^export const conformance\b/m.test(await Bun.file(file).text())) {
+          kits.push(basename(file, ".ts"))
+        }
+      }
+    }
+    expect(kits.length).toBeGreaterThan(0)
+    expect(kits.filter((kit) => !script.includes(`${kit}.conformance(`))).toEqual([])
+    expect(workflow).toContain("bun run scripts/conformance-live.ts")
+  })
+
   it("keeps both lockfiles in the format the CI's Bun reads", async () => {
     // Bun 1.4 writes a new lockfile in format 2, which Bun 1.3.14 rejects as "Unknown lockfile version".
     const workflow = await Bun.file(join(rootPath, ".github/workflows/ci.yml")).text()
@@ -142,7 +177,7 @@ describe("release policy", () => {
     expect(formats).toEqual({ "bun.lock": "1", "tools/release/bun.lock": "1" })
   })
 
-  it("keeps Effect on 4.0.6: libraries take it as a peer, the app pins it, tooling stays at the root", async () => {
+  it("keeps Effect on 4.1.7: libraries take it as a peer, the app pins it, tooling stays at the root", async () => {
     const root = await readManifest(rootPath)
     const catalog = root.workspaces?.catalog ?? {}
     const catalogs = root.workspaces?.catalogs ?? {}
@@ -222,6 +257,50 @@ describe("release policy", () => {
         }
       }
     }
+    expect(offenders).toEqual([])
+  })
+
+  it("pins every Effect package in the CLI's dependency tree exactly", async () => {
+    // A fresh install of the 0.3.0 CLI crashed: @effect/platform-bun 4.0.6 asked for
+    // @effect/platform-node-shared ^4.0.6, which took a build for Effect 4.1, and the
+    // workspace lockfile hid it. A range is safe only when the CLI pins the same package
+    // through the catalog, at a version the range allows. (From PR #9.)
+    const exact = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/
+    const catalog = (await readManifest(rootPath)).workspaces?.catalog ?? {}
+    const cliPath = join(rootPath, "apps/cli")
+    const cli = await readManifest(cliPath)
+    const pinnedByCli = (name: string, range: string) => {
+      const version = cli.dependencies?.[name] === "catalog:" ? catalog[name] : undefined
+      return version !== undefined && exact.test(version) && Bun.semver.satisfies(version, range)
+    }
+    const internal = new Map(
+      workspaces.map((workspace) => [`@nyc-transit-kit/${workspace.name}`, workspace.path])
+    )
+    const offenders: Array<string> = []
+    const seen = new Set<string>()
+    const walk = async (directory: string): Promise<void> => {
+      // Read as plain JSON: Effect's own manifests nest their exports.
+      const manifest: {
+        readonly name: string
+        readonly version: string
+        readonly dependencies?: Readonly<Record<string, string>>
+      } = await Bun.file(join(directory, "package.json")).json()
+      const id = `${manifest.name}@${manifest.version}`
+      if (seen.has(id)) {
+        return
+      }
+      seen.add(id)
+      for (const [name, spec] of Object.entries(manifest.dependencies ?? {})) {
+        const range = spec === "catalog:" ? (catalog[name] ?? spec) : spec
+        if (isEffectRuntimePackage(name) && !exact.test(range) && !pinnedByCli(name, range)) {
+          offenders.push(`${id} depends on ${name} ${spec}`)
+        }
+        await walk(
+          internal.get(name) ?? dirname(Bun.resolveSync(`${name}/package.json`, directory))
+        )
+      }
+    }
+    await walk(cliPath)
     expect(offenders).toEqual([])
   })
 })

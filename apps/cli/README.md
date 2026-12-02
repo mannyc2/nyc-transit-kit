@@ -12,9 +12,14 @@ bunx ntk mta elevator-escalator --feed elevator-escalator-current --json
 ```
 
 - `--json` writes exactly one envelope, `{ ok, data | error, meta }`, to stdout,
-  `--help` included. Readable output is not a contract.
+  `--help` included. Readable output is not a contract. The envelope's JSON
+  Schema is
+  [`apps/cli/schema/envelope.schema.json`](https://github.com/mannyc2/nyc-transit-kit/blob/main/apps/cli/schema/envelope.schema.json).
 - `--dry-run` prints the requests a command would send, with the token
   redacted. It sends nothing and writes nothing.
+- `--log-level <all|trace|debug|info|warn|error|fatal|none>` sets the lowest
+  level of log line written. Logs go to stderr, so stdout holds only the result.
+- `ntk completions --shell <bash|zsh|fish>` prints a shell completion script.
 - `SOCRATA_APP_TOKEN` is the default for `--app-token`. SODA3 query and export
   refuse requests without one.
 - Downloads are written beside their destination and renamed, so a failed run
@@ -22,5 +27,24 @@ bunx ntk mta elevator-escalator --feed elevator-escalator-current --json
 
 The npm package needs Bun at runtime. GitHub releases also carry a compiled
 `ntk` binary that needs nothing installed.
+
+## Environment
+
+| Variable | Effect |
+| --- | --- |
+| `SOCRATA_APP_TOKEN` | The default for `--app-token`. |
+| `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | `otlp` exports that signal, if an endpoint is set too. Unset, nothing is exported. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector's base URL; ntk adds `/v1/traces`, `/v1/metrics` or `/v1/logs`. `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` gives one signal's full URL. |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf`, the default, or `http/json`. Effect has no gRPC exporter. |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Headers sent with every export, such as `authorization=Bearer%20...`; `OTEL_EXPORTER_OTLP_<SIGNAL>_HEADERS` for one signal. |
+| `OTEL_SDK_DISABLED` | `true` turns every export off. |
+
+Compression, timeouts and batching follow the other standard variables:
+`OTEL_EXPORTER_OTLP_COMPRESSION`, `OTEL_EXPORTER_OTLP_TIMEOUT`, their
+per-signal forms, `OTEL_BSP_*`, `OTEL_BLRP_*` and `OTEL_METRIC_EXPORT_*`.
+Exports use their own client, outside the retries, timeouts and `--dry-run`.
+A malformed variable turns export off with a warning on stderr, and the
+command runs as usual. Spans name datasets and feeds, never tokens or keys,
+and providers never receive trace headers.
 
 See the [command and error-code reference](https://github.com/mannyc2/nyc-transit-kit/blob/main/docs/api-reference.md#cli).

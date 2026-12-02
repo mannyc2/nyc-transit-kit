@@ -46,6 +46,17 @@ describe("compile", () => {
     })
   )
 
+  it.effect("refuses a literal with binds, which SoQL cannot write", () =>
+    Effect.gen(function* () {
+      const bound = Soql.soql`SELECT * WHERE ${Statement.literal("speed > $1", [50])}`
+      const error = yield* Effect.flip(text(bound))
+      expect(error.message).toBe("SoQL has no bind parameters")
+      expect(yield* text(Soql.soql`SELECT * WHERE ${Statement.literal("speed > 50")}`)).toBe(
+        "SELECT * WHERE speed > 50"
+      )
+    })
+  )
+
   it.effect("splices fragments into a template", () =>
     Effect.gen(function* () {
       const where = Soql.isIn("boro", ["QNS", "BK"])
@@ -88,6 +99,18 @@ describe("time windows", () => {
       start: "2026-12-01T00:00:00",
       end: "2027-01-01T00:00:00"
     })
+  })
+
+  // From year 1 to 9998: December 9999 would end at 10000-01-01, which no
+  // floating timestamp can write.
+  const YearMonth = Schema.Struct({
+    year: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 9998 })),
+    month: Schema.Literals([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+  })
+
+  it.prop("a month's window is never empty", [YearMonth], ([month]) => {
+    const window = Soql.monthWindow(month)
+    expect(window.start < window.end).toBe(true)
   })
 
   it.effect("a month range is half open", () =>

@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "bun",
+      "request": "launch",
+      "name": "ntk: debug",
+      "program": "${workspaceFolder}/apps/cli/src/bin.ts",
+      "args": ["mta", "gtfs-rt", "probe", "--feed", "subway-ace", "--json"],
+      "cwd": "${workspaceFolder}",
+      "stopOnEntry": false,
+      "watchMode": false
+    },
+    {
+      "type": "bun",
+      "request": "attach",
+      "name": "Attach to bun --inspect",
+      "url": "ws://localhost:6499/"
+    }
+  ]
+}

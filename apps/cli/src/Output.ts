@@ -11,14 +11,23 @@ import * as Context from "effect/Context"
 import type * as CliError from "effect/cli/CliError"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
-import type * as HttpClientError from "effect/http/HttpClientError"
+import type * as HttpBody from "effect/http/HttpBody"
+import * as HttpClientError from "effect/http/HttpClientError"
+import * as JsonPointer from "effect/JsonPointer"
 import * as Layer from "effect/Layer"
 import type * as PlatformError from "effect/PlatformError"
 import * as Runtime from "effect/Runtime"
 import * as Schema from "effect/Schema"
+import * as SchemaIssue from "effect/SchemaIssue"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
-import { type ApiFamily, Envelope, type ErrorDetail, schemaVersion } from "./Envelope"
+import {
+  type ApiFamily,
+  Envelope,
+  type ErrorCode,
+  type ErrorDetail,
+  schemaVersion
+} from "./Envelope"
 
 export class Output extends Context.Service<
   Output,
@@ -80,6 +89,7 @@ export class Reported extends Schema.TaggedError<Reported>()("Reported", {}) {
 export type CommandError =
   | CliError.CliError
   | HttpClientError.HttpClientError
+  | HttpBody.HttpBodyError
   | SocrataError
   | SoqlError
   | DatasetNotFound
@@ -94,7 +104,7 @@ const httpCodes = {
   StatusCodeError: "http-status",
   DecodeError: "response-decode-error",
   EmptyBodyError: "empty-response"
-} satisfies Record<HttpClientError.HttpClientErrorReason["_tag"], string>
+} satisfies Record<HttpClientError.HttpClientErrorReason["_tag"], ErrorCode>
 
 const cliCodes = {
   UnrecognizedOption: "unknown-option",
@@ -107,16 +117,49 @@ const cliCodes = {
   ValidationError: "invalid-option",
   ShowHelp: "missing-command",
   UserError: "command-failed"
-} satisfies Record<CliError.CliError["_tag"], string>
+} satisfies Record<CliError.CliError["_tag"], ErrorCode>
+
+const formatIssue = SchemaIssue.makeFormatterDefault()
 
 // Flags that fall back to an environment variable; a missing-flag error names both.
 const environmentFallbacks: Readonly<Record<string, string>> = { "app-token": "SOCRATA_APP_TOKEN" }
 
+const standardIssues = SchemaIssue.makeFormatterStandardSchemaV1()
+
+const pointer = (path: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> = []) =>
+  path
+    .map((segment) => String(typeof segment === "object" ? segment.key : segment))
+    .map((key) => `/${JsonPointer.escapeToken(key)}`)
+    .join("")
+
+// `message` stays the formatter's text for readers of 0.2; `issues` locates each failure.
+const schemaErrorDetail = (error: Schema.SchemaError): ErrorDetail => ({
+  code: "unexpected-response",
+  message: error.message,
+  issues: standardIssues(error.issue).issues.map((issue) => ({
+    path: pointer(issue.path),
+    message: issue.message
+  }))
+})
+
 /** Stable error codes for the JSON contract. A new error type does not compile until it has one. */
 export const errorDetail = (error: CommandError): ErrorDetail => {
   switch (error._tag) {
-    case "HttpClientError":
-      return { code: httpCodes[error.reason._tag], message: error.message }
+    case "HttpClientError": {
+      // A body that stops sending fails the read, which wraps the timeout in a DecodeError.
+      const cause = error.reason._tag === "DecodeError" ? error.reason.cause : undefined
+      const failed = HttpClientError.isHttpClientError(cause) ? cause : error
+      return { code: httpCodes[failed.reason._tag], message: failed.message }
+    }
+    // soda3 checks request bodies before sending; the CLI builds none that fails.
+    case "HttpBodyError":
+      return {
+        code: httpCodes.EncodeError,
+        message:
+          error.reason._tag === "SchemaError"
+            ? formatIssue(error.reason.issue)
+            : "The request body could not be written as JSON"
+      }
     case "SocrataError":
       return { code: "socrata-error", message: error.message }
     // The CLI sends SoQL as text, which cannot fail to compile; a fragment built from flags would be a bad flag.
@@ -125,7 +168,7 @@ export const errorDetail = (error: CommandError): ErrorDetail => {
     case "DatasetNotFound":
       return { code: "dataset-not-found", message: error.message }
     case "SchemaError":
-      return { code: "unexpected-response", message: error.message }
+      return schemaErrorDetail(error)
     case "GtfsRealtimeDecodeError":
       return { code: "not-gtfs-realtime", message: error.message }
     case "PlatformError":
@@ -148,3 +191,9 @@ export const errorDetail = (error: CommandError): ErrorDetail => {
       return { code: cliCodes[error._tag], message: error.message }
   }
 }
+
+/** A command that dies has hit a bug in ntk, not a provider's refusal; the log on stderr has the stack. */
+export const defectDetail = (defect: unknown): ErrorDetail => ({
+  code: "internal-error",
+  message: defect instanceof Error ? defect.message : String(defect)
+})

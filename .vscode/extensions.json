@@ -1,0 +1,9 @@
+{
+  "recommendations": [
+    "TypeScriptTeam.native-preview",
+    "effectful-tech.effect-vscode",
+    "oxc.oxc-vscode",
+    "biomejs.biome",
+    "oven.bun-vscode"
+  ]
+}

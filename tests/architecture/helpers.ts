@@ -7,7 +7,7 @@ export const rootPath = new URL("../../", import.meta.url).pathname
 
 /** Apps deploy; packages are libraries. */
 export const apps = ["cli"]
-export const packages = ["fixtures", "mta", "nyc-open-data", "soda3"]
+export const packages = ["mta", "nyc-open-data", "soda3"]
 
 export interface Workspace {
   readonly name: string
@@ -26,23 +26,50 @@ export const workspaces: ReadonlyArray<Workspace> = [
 
 /** Internal packages each workspace may depend on at run time. Dependencies point down, never up. */
 export const allowedInternalDependencies: Readonly<Record<string, ReadonlyArray<string>>> = {
-  fixtures: [],
   soda3: [],
   mta: ["soda3"],
   "nyc-open-data": ["soda3"],
   cli: ["soda3", "mta", "nyc-open-data"]
 }
 
-export const expectedEffectVersion = "4.0.6"
-/** Libraries accept any 4.x from the pinned one up, so an app has one copy of Effect. */
-export const expectedEffectPeerRange = "^4.0.6"
+/**
+ * The `@stability unstable` modules each workspace's `src` may import, its kits included. An entry
+ * covers a module and the modules under it, as `allowedUnstableApis` in tsconfig.json does:
+ * `effect/http` covers `effect/http/HttpClient`. The tsconfig list is the union, plus what tests and
+ * scripts use. Published code never imports an `@stability experimental` module.
+ */
+export const allowedUnstableModules: Readonly<Record<string, ReadonlyArray<string>>> = {
+  soda3: ["effect/http", "effect/sql/Statement"],
+  mta: ["@nyc-transit-kit/soda3/testing", "effect/crypto/Digest", "effect/http"],
+  "nyc-open-data": [],
+  cli: [
+    "@effect/platform-bun",
+    "effect/cli",
+    "effect/FileSystem",
+    "effect/http",
+    "effect/observability",
+    "effect/Path",
+    "effect/PlatformError",
+    "effect/Stdio"
+  ]
+}
+
+export const expectedEffectVersion = "4.1.7"
+/**
+ * Libraries accept patch releases from the pinned one up, so an app has one copy of Effect.
+ * `~`, not `^`: the libraries use modules Effect tags `@stability unstable`, such as
+ * `effect/http`, and a minor release may break those, so a consumer stays off the next minor.
+ */
+export const expectedEffectPeerRange = "~4.1.7"
 export const expectedEffectToolingVersions: Readonly<Record<string, string>> = {
-  "@effect/language-service": "0.87.5"
+  "@effect/tsgo": "0.74.1"
 }
 export const expectedRootToolingCatalogVersions: Readonly<Record<string, string>> = {
   "@biomejs/biome": "2.5.0",
   "@types/bun": "1.3.14",
-  typescript: "6.0.3",
+  oxlint: "1.95.0",
+  "oxlint-tsgolint": "7.0.2009",
+  typescript: "7.0.2",
   vitest: "5.0.5"
 }
 

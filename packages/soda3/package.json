@@ -10,7 +10,10 @@
     "./Discovery": "./src/Discovery.ts",
     "./Socrata": "./src/Socrata.ts",
     "./Soda3Client": "./src/Soda3Client.ts",
-    "./Soql": "./src/Soql.ts"
+    "./Soql": "./src/Soql.ts",
+    "./testing/Samples": "./src/testing/Samples.ts",
+    "./testing/TestHttpClient": "./src/testing/TestHttpClient.ts",
+    "./testing/TestSoda3": "./src/testing/TestSoda3.ts"
   },
   "types": "./src/index.ts",
   "files": [
@@ -21,10 +24,9 @@
     "access": "public"
   },
   "peerDependencies": {
-    "effect": "^4.0.6"
+    "effect": "~4.1.7"
   },
   "devDependencies": {
-    "@nyc-transit-kit/fixtures": "0.3.0",
     "effect": "catalog:"
   }
 }

@@ -9,36 +9,41 @@
       "packages/*"
     ],
     "catalog": {
-      "@effect/platform-bun": "4.0.6",
-      "@effect/vitest": "4.0.6",
-      "effect": "4.0.6",
+      "@effect/platform-bun": "4.1.7",
+      "@effect/vitest": "4.1.7",
+      "effect": "4.1.7",
       "gtfs-realtime-bindings": "2.0.0"
     },
     "catalogs": {
       "tooling": {
         "@biomejs/biome": "2.5.0",
         "@types/bun": "1.3.14",
-        "typescript": "6.0.3",
-        "vitest": "5.0.5"
+        "typescript": "7.0.2",
+        "vitest": "5.0.5",
+        "oxlint": "1.95.0",
+        "oxlint-tsgolint": "7.0.2009"
       }
     }
   },
   "scripts": {
-    "prepare": "effect-language-service patch && bun install --cwd tools/release --frozen-lockfile",
-    "check": "bun run check:types && bun run check:effect && bun run check:style && bun run test && bun run check:package",
-    "check:types": "tsc -p tsconfig.json && tsc -p tsconfig.published.json",
-    "check:effect": "effect-language-service diagnostics --project tsconfig.json --format text --strict",
+    "prepare": "effect-tsgo patch --oxlint && bun install --cwd tools/release --frozen-lockfile",
+    "check": "bun run check:types && bun run check:consumers && bun run check:lint && bun run check:style && bun run test && bun run check:package",
+    "check:types": "effect-tsgo tsc -p tsconfig.json && effect-tsgo tsc -p tsconfig.published.json",
+    "check:consumers": "bun node_modules/typescript-5.9/bin/tsc -p tsconfig.published.json",
+    "check:lint": "effect-tsgo oxlint --type-aware --deny-warnings",
+    "lint:fix": "effect-tsgo oxlint --type-aware --fix --fix-suggestions",
     "check:style": "biome check .",
     "check:style:write": "biome check --write .",
     "check:package": "bun run scripts/check-package-archives.ts",
     "check:provider-coverage": "bun run scripts/check-provider-coverage-set.ts",
-    "check:npm-stage": "bun run scripts/check-npm-release-stage.ts",
+    "check:npm-stage": "bun run scripts/check-npm-release-stage.ts && bun run scripts/check-cli-install.ts",
     "check:release-config": "bun run scripts/check-release-config.ts",
     "check:release-ci": "bun run tools/release/run-ts-release.ts check-ci --config release.config.json --workflow .github/workflows/release.yml",
     "check:release-local": "bun run release:version:check && bun run check && bun run build:cli && bun run release:prepare:npm && bun run check:npm-stage && bun run check:release-config && bun run check:release-ci && bun run release:plan",
     "test": "bun --bun vitest run",
     "test:watch": "bun --bun vitest",
     "cli": "bun run apps/cli/src/bin.ts",
+    "dev:devtools": "bun run apps/cli/scripts/dev.ts",
     "build:cli": "bun run apps/cli/scripts/build.ts",
     "release": "bun run tools/release/run-ts-release.ts",
     "release:version": "bun run scripts/sync-release-version.ts",
@@ -58,17 +63,19 @@
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:tooling",
-    "@effect/language-service": "0.87.5",
     "@effect/platform-bun": "catalog:",
+    "@effect/tsgo": "0.74.1",
     "@effect/vitest": "catalog:",
     "@types/bun": "catalog:tooling",
     "effect": "catalog:",
+    "oxlint": "catalog:tooling",
+    "oxlint-tsgolint": "catalog:tooling",
     "typescript": "catalog:tooling",
+    "typescript-5.9": "npm:typescript@5.9.3",
     "vitest": "catalog:tooling"
   },
   "trustedDependencies": [
-    "@biomejs/biome",
-    "@effect/language-service"
+    "@biomejs/biome"
   ],
   "packageManager": "bun@1.3.14"
 }

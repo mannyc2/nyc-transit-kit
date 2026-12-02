@@ -15,8 +15,10 @@ provider.
   and MTA datasets on NYS Open Data.
 - `packages/nyc-open-data`: the NYC Open Data domain and its curated datasets,
   NYC DOT's included (`NycDot`).
-- `packages/fixtures`: real response samples and the HTTP test layer.
 - `apps/cli`: the `ntk` CLI, for Bun.
+
+Each package's test kit, real samples and fakes of its provider, ships in the
+package under `src/testing/`.
 
 A schema lives in the module of the provider that defines it. `mta` and
 `nyc-open-data` depend on `soda3`, the CLI on all three, and nothing depends on

@@ -8,6 +8,7 @@ import {
 } from "@nyc-transit-kit/soda3/Socrata"
 import * as Soda3Client from "@nyc-transit-kit/soda3/Soda3Client"
 import * as Config from "effect/Config"
+import * as Context from "effect/Context"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Effect from "effect/Effect"
@@ -44,8 +45,15 @@ export const formatFlag = Flag.Literals("format", ["csv"]).pipe(
 export const outputFlag = (description: string) =>
   Flag.String("output").pipe(Flag.withDescription(description))
 
+/**
+ * The environment variable behind a flag's `Flag.withFallbackConfig`. Parsing
+ * ignores it; `CommandSpec.resolve` reports it, so the docs test can check it.
+ */
+export const EnvVar = Context.Service<never, string>("@nyc-transit-kit/cli/commands/Shared/EnvVar")
+
 export const appTokenFlag = Flag.Redacted("app-token").pipe(
   Flag.withFallbackConfig(Config.Redacted("SOCRATA_APP_TOKEN")),
+  Flag.annotate(EnvVar, "SOCRATA_APP_TOKEN"),
   Flag.withDescription(
     "Socrata app token; defaults to SOCRATA_APP_TOKEN. SODA3 rejects query and export without one."
   )
@@ -54,6 +62,10 @@ export const appTokenFlag = Flag.Redacted("app-token").pipe(
 export const searchQueryFlag = Flag.String("query").pipe(Flag.withDescription("Search text."))
 
 export const searchLimitFlag = Flag.Int("limit").pipe(
+  Flag.filter(
+    (limit) => limit > 0,
+    () => "a positive number"
+  ),
   Flag.withDescription("Most results to return."),
   Flag.optional
 )
@@ -61,31 +73,40 @@ export const searchLimitFlag = Flag.Int("limit").pipe(
 export const soqlFromSelect = (select: string) =>
   /^\s*select\s/i.test(select) ? select : `SELECT ${select}`
 
-export const queryRows = (apiFamily: ApiFamily, ref: DatasetRef, select: string) =>
-  Effect.gen(function* () {
-    const soda = yield* Soda3Client.Soda3Client
-    const rows = yield* soda.query({ ...ref, query: soqlFromSelect(select) })
-    yield* Output.success(apiFamily, { rows })
-  })
+export const queryRows = Effect.fn("Shared.queryRows")(function* (
+  apiFamily: ApiFamily,
+  ref: DatasetRef,
+  select: string
+) {
+  const soda = yield* Soda3Client.Soda3Client
+  const rows = yield* soda.query({ ...ref, query: soqlFromSelect(select) })
+  yield* Output.success(apiFamily, { rows })
+})
 
-export const exportRows = (apiFamily: ApiFamily, ref: DatasetRef, output: string) =>
-  Effect.gen(function* () {
-    const soda = yield* Soda3Client.Soda3Client
-    const [file] = yield* writeFiles([{ path: output, content: soda.export(ref) }])
-    yield* Output.success(apiFamily, file)
-  })
+export const exportRows = Effect.fn("Shared.exportRows")(function* (
+  apiFamily: ApiFamily,
+  ref: DatasetRef,
+  output: string
+) {
+  const soda = yield* Soda3Client.Soda3Client
+  const [file] = yield* writeFiles([{ path: output, content: soda.export(ref) }])
+  yield* Output.success(apiFamily, file)
+})
 
-export const searchCatalog = (
+export const searchCatalog = Effect.fn("Shared.searchCatalog")(function* (
   apiFamily: ApiFamily,
   search: {
     readonly domain: SocrataDomain
     readonly query: string
     readonly limit: Option.Option<number>
   }
-) =>
-  Discovery.search({ ...search, limit: Option.getOrUndefined(search.limit) }).pipe(
-    Effect.flatMap((response) => Output.success(apiFamily, response))
-  )
+) {
+  const response = yield* Discovery.search({
+    ...search,
+    limit: Option.getOrUndefined(search.limit)
+  })
+  yield* Output.success(apiFamily, response)
+})
 
 const describeDataset = (name: string, dataset: Dataset) => ({
   name,
@@ -97,22 +118,24 @@ const describeDataset = (name: string, dataset: Dataset) => ({
   ...(dataset.timestampColumn === undefined ? {} : { timestampColumn: dataset.timestampColumn })
 })
 
-export const datasetInfo = (apiFamily: ApiFamily, ref: DatasetRef) =>
-  Effect.gen(function* () {
-    const result = yield* Discovery.metadata(ref)
-    const { resource } = result
-    yield* Output.success(apiFamily, {
-      id: resource.id,
-      domain: result.metadata.domain,
-      name: resource.name,
-      description: resource.description,
-      attribution: resource.attribution,
-      updatedAt: resource.updatedAt,
-      dataUpdatedAt: resource.data_updated_at,
-      permalink: result.permalink,
-      columns: Discovery.columns(result)
-    })
+export const datasetInfo = Effect.fn("Shared.datasetInfo")(function* (
+  apiFamily: ApiFamily,
+  ref: DatasetRef
+) {
+  const result = yield* Discovery.metadata(ref)
+  const { resource } = result
+  yield* Output.success(apiFamily, {
+    id: resource.id,
+    domain: result.metadata.domain,
+    name: resource.name,
+    description: resource.description,
+    attribution: resource.attribution,
+    updatedAt: resource.updatedAt,
+    dataUpdatedAt: resource.data_updated_at,
+    permalink: result.permalink,
+    columns: Discovery.columns(result)
   })
+})
 
 /**
  * `list`, `info`, `query` and `export` for one family of datasets. `select`
@@ -134,10 +157,11 @@ export const datasetCommands = (options: {
       Command.withShortDescription(`Show a ${label} dataset's metadata and columns.`)
     ),
     Command.make("query", { ref: select, select: selectFlag, appToken: appTokenFlag }, (config) =>
-      queryRows(apiFamily, config.ref, config.select).pipe(
-        Effect.provide(Soda3Client.layer({ appToken: config.appToken }))
-      )
-    ).pipe(Command.withShortDescription(`Run a SoQL query against a ${label} dataset.`)),
+      queryRows(apiFamily, config.ref, config.select)
+    ).pipe(
+      Command.provide((config) => Soda3Client.layer({ appToken: config.appToken })),
+      Command.withShortDescription(`Run a SoQL query against a ${label} dataset.`)
+    ),
     Command.make(
       "export",
       {
@@ -146,10 +170,10 @@ export const datasetCommands = (options: {
         output: outputFlag("File to write the export to."),
         appToken: appTokenFlag
       },
-      (config) =>
-        exportRows(apiFamily, config.ref, config.output).pipe(
-          Effect.provide(Soda3Client.layer({ appToken: config.appToken }))
-        )
-    ).pipe(Command.withShortDescription(`Export a ${label} dataset to a file.`))
+      (config) => exportRows(apiFamily, config.ref, config.output)
+    ).pipe(
+      Command.provide((config) => Soda3Client.layer({ appToken: config.appToken })),
+      Command.withShortDescription(`Export a ${label} dataset to a file.`)
+    )
   ]
 }

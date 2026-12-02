@@ -1,16 +1,18 @@
 import { describe, expect, it } from "@effect/vitest"
-import * as HttpTest from "@nyc-transit-kit/fixtures/HttpTest"
-import * as Samples from "@nyc-transit-kit/fixtures/Samples"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as Struct from "effect/Struct"
+// The NYC DOT rows belong to nyc-open-data, which depends on soda3, so they are reached by path.
+import * as NycOpenData from "../../nyc-open-data/src/testing/Samples"
 import * as Dataset from "../src/Dataset"
 import { FloatingTimestamp, SocrataDatasetId, SocrataDomain } from "../src/Socrata"
 import * as Soda3Client from "../src/Soda3Client"
 import * as Soql from "../src/Soql"
+import * as TestHttpClient from "../src/testing/TestHttpClient"
+import * as TestSoda3 from "../src/testing/TestSoda3"
 
 // Just enough of DOT Traffic Speeds to type its rows; the rest stays unknown.
 const speeds = {
@@ -22,46 +24,48 @@ const speeds = {
   timestampColumn: "data_as_of"
 } satisfies Dataset.Dataset
 
-const soda3 = (handler: HttpTest.Handler) =>
+/** The real client, with a token, against the SODA3 fake, then `handlers` for what it leaves. */
+const soda3 = (options: TestSoda3.Options, ...handlers: ReadonlyArray<TestHttpClient.Handler>) =>
   Soda3Client.layer({ appToken: Redacted.make("test-token") }).pipe(
-    Layer.provideMerge(HttpTest.soda3(handler))
+    Layer.provideMerge(TestHttpClient.layer(TestSoda3.handler(options), ...handlers))
   )
+const rows = NycOpenData.trafficSpeedRows
 
 describe("query", () => {
   it.effect("selects whole rows with the given clauses and decodes them", () =>
     Effect.gen(function* () {
-      const rows = yield* Dataset.query(speeds, {
+      const decoded = yield* Dataset.query(speeds, {
         where: Soql.eq("borough", "Staten Island"),
         orderBy: { column: "data_as_of", direction: "DESC" },
         limit: 2
       })
-      expect(rows.map((row) => row.id)).toEqual(Samples.trafficSpeedRows.map((row) => row.id))
-      const [request] = yield* HttpTest.requests
+      expect(decoded.map((row) => row.id)).toEqual(rows.map((row) => row.id))
+      const [request] = yield* TestHttpClient.requests
       expect(request?.url.pathname).toBe("/api/v3/views/i4gi-tjb9/query.json")
       // Only the query: nothing else from the curated dataset reaches the body.
       expect(request?.body).toEqual({
         query: "SELECT * WHERE `borough` = 'Staten Island' ORDER BY `data_as_of` DESC LIMIT 2"
       })
-    }).pipe(Effect.provide(soda3(() => Response.json(Samples.trafficSpeedRows))))
+    }).pipe(Effect.provide(soda3({ datasets: { "i4gi-tjb9": rows } })))
   )
 
   it.effect("rows of another dataset fail to decode", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(Dataset.query(speeds))
       expect(error._tag).toBe("SchemaError")
-    }).pipe(Effect.provide(soda3(() => Response.json(Samples.busLaneRows))))
+    }).pipe(Effect.provide(soda3({ datasets: { "i4gi-tjb9": NycOpenData.busLaneRows } })))
   )
 })
 
 describe("stream", () => {
   it.effect("pages oldest first by the timestamp column and decodes every row", () =>
     Effect.gen(function* () {
-      const pageSize = Samples.trafficSpeedRows.length
-      const rows = yield* Stream.runCollect(
+      const pageSize = rows.length
+      const streamed = yield* Stream.runCollect(
         Dataset.stream(speeds, { where: Soql.isNotNull("speed") }, pageSize)
       )
-      expect(rows).toHaveLength(pageSize * 2)
-      const bodies = (yield* HttpTest.requests).map((request) => request.body)
+      expect(streamed).toHaveLength(pageSize * 2)
+      const bodies = (yield* TestHttpClient.requests).map((request) => request.body)
       // Rows added while it pages sort last, so the pages already read stay put.
       expect(bodies[0]).toEqual({
         query: "SELECT * WHERE `speed` IS NOT NULL ORDER BY `data_as_of` ASC",
@@ -69,12 +73,8 @@ describe("stream", () => {
       })
       expect(bodies).toHaveLength(3)
     }).pipe(
-      Effect.provide(
-        soda3((request) => {
-          const { page } = request.body as { readonly page: { readonly pageNumber: number } }
-          return Response.json(page.pageNumber < 3 ? Samples.trafficSpeedRows : [])
-        })
-      )
+      // Two full pages, then an empty one.
+      Effect.provide(soda3({ datasets: { "i4gi-tjb9": [...rows, ...rows] } }))
     )
   )
 
@@ -84,13 +84,13 @@ describe("stream", () => {
         Dataset.stream(speeds, { orderBy: { column: "id", direction: "DESC" } })
       )
       yield* Stream.runDrain(Dataset.stream(Struct.omit(speeds, ["timestampColumn"])))
-      const bodies = (yield* HttpTest.requests).map((request) => request.body)
+      const bodies = (yield* TestHttpClient.requests).map((request) => request.body)
       const firstPage = { pageNumber: 1, pageSize: 1000 }
       expect(bodies).toEqual([
         { query: "SELECT * ORDER BY `id` DESC", page: firstPage },
         { query: "SELECT *", page: firstPage }
       ])
-    }).pipe(Effect.provide(soda3(() => Response.json([]))))
+    }).pipe(Effect.provide(soda3({ datasets: { "i4gi-tjb9": [] } })))
   )
 })
 
@@ -99,9 +99,9 @@ it.effect("exportBytes asks for the CSV export and passes the body along", () =>
     const text = yield* Dataset.exportBytes(speeds, {
       query: Soql.selectAll({ limit: 2 })
     }).pipe(Stream.decodeText(), Stream.mkString)
-    expect(text).toBe(Samples.trafficSpeedCsv)
-    const [request] = yield* HttpTest.requests
+    expect(text).toBe(NycOpenData.trafficSpeedCsv)
+    const [request] = yield* TestHttpClient.requests
     expect(request?.url.pathname).toBe("/api/v3/views/i4gi-tjb9/export.csv")
     expect(request?.body).toEqual({ query: "SELECT * LIMIT 2" })
-  }).pipe(Effect.provide(soda3(() => new Response(Samples.trafficSpeedCsv))))
+  }).pipe(Effect.provide(soda3({}, () => new Response(NycOpenData.trafficSpeedCsv))))
 )

@@ -16,14 +16,17 @@ official provider, and each module is a namespace:
 | `@nyc-transit-kit/soda3` | `Soda3Client`, `Dataset`, `Discovery`, `Soql`, `Socrata` | SODA3 query and CSV export on any Socrata domain, Discovery search, SoQL built on `effect/sql` Statement |
 | `@nyc-transit-kit/mta` | `GtfsStatic`, `GtfsRealtime`, `ElevatorEscalator`, `BusTime`, `MtaOpenData` | GTFS static and realtime feeds, elevator and escalator outages, Bus Time, MTA datasets on NYS Open Data |
 | `@nyc-transit-kit/nyc-open-data` | `NycDot`, `NycOpenData` | NYC DOT traffic speeds, traffic volume counts and bus lanes with row schemas, and the NYC Open Data domain |
-| `@nyc-transit-kit/fixtures` | `Samples`, `HttpTest` | Real response samples, and an `HttpClient` for tests that records each request |
 | `@nyc-transit-kit/cli` (app) | `Cli`, `Envelope`, `ReleaseManifest` | The `ntk` binary and the schema of its JSON output |
+
+Each package also ships its test kit under `testing/`, such as
+`@nyc-transit-kit/soda3/testing/TestSoda3`: captured samples, and fakes that
+answer as the provider does. See [Testing](docs/testing.md#test-kits).
 
 The packages publish TypeScript source; use Bun or a toolchain that compiles
 dependencies. `effect` is a peer dependency:
 
 ```sh
-bun add effect@^4.0.6 @nyc-transit-kit/soda3 @nyc-transit-kit/nyc-open-data
+bun add effect@~4.1.7 @nyc-transit-kit/soda3 @nyc-transit-kit/nyc-open-data
 ```
 
 ```ts
@@ -98,7 +101,7 @@ bun run build:cli    # dist/ntk
 - [API reference](docs/api-reference.md): every export path and CLI command
 - [Provider coverage](docs/provider-coverage.md): what is curated and how coverage is checked
 - [Official API map](docs/official-api-map.md): verified provider facts
-- [Testing](docs/testing.md): `@effect/vitest`, `HttpTest` and `TestClock`
+- [Testing](docs/testing.md): `@effect/vitest`, the test kits and `TestClock`
 - [Product boundary](docs/product-boundary.md) and
   [downstream adapters](docs/downstream-adapters.md)
 - [Release](docs/release.md)

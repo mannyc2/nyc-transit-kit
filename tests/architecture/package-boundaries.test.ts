@@ -1,5 +1,5 @@
 import { readdir } from "node:fs/promises"
-import { basename, join } from "node:path"
+import { basename, dirname, join, relative, resolve } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import {
   allowedInternalDependencies,
@@ -40,17 +40,22 @@ describe("layout", () => {
   it("names modules in PascalCase, and each test after the module it tests", async () => {
     const offenders: Array<string> = []
     for (const workspace of workspaces) {
-      const modules = new Set(await moduleNames(workspace))
-      for (const file of await codeFiles(workspace, ["src"])) {
+      const sources = await codeFiles(workspace, ["src"])
+      const modules = new Set(sources.map((file) => relative(join(workspace.path, "src"), file)))
+      for (const file of sources) {
         const name = basename(file)
         if (name !== "index.ts" && name !== "bin.ts" && !/^[A-Z][A-Za-z0-9]*\.ts$/.test(name)) {
           offenders.push(`${display(file)}: module file names are PascalCase`)
         }
       }
+      // test/Soql.test.ts tests src/Soql.ts, and test/testing/TestSoda3.test.ts tests src/testing/TestSoda3.ts.
+      // test/bin.test.ts runs the binary built from src/bin.ts.
       for (const file of await codeFiles(workspace, ["test"])) {
-        const tested = basename(file).match(/^([A-Z][A-Za-z0-9]*)\.test\.ts$/)?.[1]
-        if (tested === undefined || !modules.has(tested)) {
-          offenders.push(`${display(file)}: a test is named after a module of src`)
+        const tested = relative(join(workspace.path, "test"), file).match(
+          /^((?:[a-z]+\/)*[A-Z][A-Za-z0-9]*|bin)\.test\.ts$/
+        )?.[1]
+        if (tested === undefined || !modules.has(`${tested}.ts`)) {
+          offenders.push(`${display(file)}: a test is named after a module of src, at its path`)
         }
       }
     }
@@ -79,13 +84,23 @@ describe("public modules", () => {
     for (const workspace of workspaces) {
       const manifest = await readManifest(workspace.path)
       const exported = Object.keys(manifest.exports ?? {}).filter((key) => key !== ".")
+      const kits = (await codeFiles(workspace, ["src/testing"])).map(
+        (file) => `./testing/${basename(file, ".ts")}`
+      )
       if (workspace.kind === "package") {
-        const expected = (await moduleNames(workspace)).map((name) => `./${name}`)
+        const expected = [
+          ...(await moduleNames(workspace)).map((name) => `./${name}`),
+          ...kits
+        ].toSorted()
         if (exported.toSorted().join() !== expected.join()) {
-          offenders.push(`${workspace.name}: exports ${exported} instead of ${expected}`)
+          offenders.push(
+            `${workspace.name}: exports ${exported.join(", ")} instead of ${expected.join(", ")}`
+          )
         }
       }
-      // index.ts re-exports each public module under its own name, and nothing else.
+      // index.ts re-exports each public module under its own name, and nothing else. It
+      // re-exports no kit, so importing the package root pulls in no test code.
+      const modules = exported.filter((key) => !kits.includes(key))
       const index = await Bun.file(join(workspace.path, "src", "index.ts")).text()
       const lines = index.split("\n").filter((line) => line.trim() !== "")
       const barrel = lines.map((line) => line.match(/^export \* as (\w+) from "\.\/(\w+)"$/))
@@ -93,8 +108,10 @@ describe("public modules", () => {
         offenders.push(`${workspace.name}: index.ts is not a namespace barrel`)
       }
       const reexported = barrel.map((match) => `./${match?.[1]}`).toSorted()
-      if (reexported.join() !== exported.toSorted().join()) {
-        offenders.push(`${workspace.name}: index.ts re-exports ${reexported}, not ${exported}`)
+      if (reexported.join() !== modules.toSorted().join()) {
+        offenders.push(
+          `${workspace.name}: index.ts re-exports ${reexported.join(", ")}, not ${modules.join(", ")}`
+        )
       }
     }
     expect(offenders).toEqual([])
@@ -185,6 +202,74 @@ describe("imports", () => {
   })
 })
 
+describe("testing kits", () => {
+  /** What a file imports: `from "x"`, `import "x"` and `import("x")`. */
+  const importsOf = async (file: string) =>
+    [
+      ...(await Bun.file(file).text()).matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["']([^"']+)["']/g)
+    ].map(([, specifier]) => specifier ?? "")
+
+  /** Every kit, the modules of a workspace's src/testing. */
+  const kits = async () => {
+    const found = (
+      await Promise.all(
+        workspaces.map(async (workspace) =>
+          (await codeFiles(workspace, ["src/testing"])).map((file) => ({ workspace, file }))
+        )
+      )
+    ).flat()
+    expect(found.length).toBeGreaterThan(0)
+    return found
+  }
+
+  it("no module outside src/testing imports a testing module", async () => {
+    const offenders: Array<string> = []
+    for (const workspace of workspaces) {
+      const testing = join(workspace.path, "src", "testing")
+      for (const file of await codeFiles(workspace, ["src"])) {
+        if (file.startsWith(`${testing}/`)) {
+          continue
+        }
+        for (const specifier of await importsOf(file)) {
+          if (/(?:^|\/)testing\//.test(specifier)) {
+            offenders.push(`${display(file)}: imports ${specifier}`)
+          }
+        }
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it("kits import only effect, their own package and the kits below it: never a test runner", async () => {
+    const offenders: Array<string> = []
+    for (const { workspace, file } of await kits()) {
+      const src = join(workspace.path, "src")
+      const below = allowedInternalDependencies[workspace.name] ?? []
+      for (const specifier of await importsOf(file)) {
+        const allowed =
+          specifier.startsWith("effect/") ||
+          (specifier.startsWith(".") && resolve(dirname(file), specifier).startsWith(`${src}/`)) ||
+          below.some((name) => specifier.startsWith(`@nyc-transit-kit/${name}/testing/`))
+        if (!allowed) {
+          offenders.push(`${display(file)}: imports ${specifier}`)
+        }
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it("every kit is @stability unstable, with the version it came in", async () => {
+    const offenders: Array<string> = []
+    for (const { file } of await kits()) {
+      const doc = (await Bun.file(file).text()).match(/^\/\*\*[\s\S]*?\*\//)?.[0] ?? ""
+      if (!/^ \* @stability unstable$/m.test(doc) || !/^ \* @since \d+\.\d+\.\d+$/m.test(doc)) {
+        offenders.push(`${display(file)}: the module doc needs @stability unstable and @since`)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+})
+
 describe("Effect style", () => {
   // The guards from the Effect design guide's lint table.
   const guards = [
@@ -209,7 +294,7 @@ describe("Effect style", () => {
     },
     {
       pattern: /effect\/unstable\//,
-      rule: "no `effect/unstable/*`: 4.0.6 ships these modules as stable"
+      rule: "no `effect/unstable/*`: since 4.0 these modules live at family paths such as `effect/http`, still tagged `@stability unstable`"
     }
   ]
   const libraryGuards = [
@@ -239,16 +324,24 @@ describe("Effect style", () => {
     expect(offenders).toEqual([])
   })
 
-  it("names each service key @nyc-transit-kit/<workspace>/<ClassName>", async () => {
+  it("names each service key @nyc-transit-kit/<workspace>/<Module>/<ClassName>", async () => {
     const offenders: Array<string> = []
     for (const workspace of workspaces) {
       for (const file of await codeFiles(workspace, ["src"])) {
         const source = await Bun.file(file).text()
+        // The module's path under src, as Oxlint's deterministic-keys rule builds the key:
+        // `Http` for src/Http.ts, `commands/Mta` for src/commands/Mta.ts.
+        const modulePath = relative(join(workspace.path, "src"), file).replace(/\.ts$/, "")
         for (const [, className, key] of source.matchAll(
           /class (\w+) extends Context\.Service<[\s\S]*?>\(\)\(\s*"([^"]+)"/g
         )) {
-          if (key !== `@nyc-transit-kit/${workspace.name}/${className}`) {
-            offenders.push(`${display(file)}: ${className} has key ${key}`)
+          // A class named after its module is not named twice: `@nyc-transit-kit/cli/Output`.
+          const expected =
+            basename(modulePath) === className
+              ? `@nyc-transit-kit/${workspace.name}/${modulePath}`
+              : `@nyc-transit-kit/${workspace.name}/${modulePath}/${className}`
+          if (key !== expected) {
+            offenders.push(`${display(file)}: ${className} has key ${key}, not ${expected}`)
           }
         }
       }

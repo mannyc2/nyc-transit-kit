@@ -69,6 +69,7 @@ export interface Search {
 
 /** Searches the public datasets of one domain. */
 export const search = Effect.fn("Discovery.search")(function* (search: Search) {
+  yield* Effect.annotateCurrentSpan("socrata.domain", search.domain)
   const client = yield* HttpClient.HttpClient
   const response = yield* client
     .get(url, {
@@ -92,6 +93,10 @@ export const search = Effect.fn("Discovery.search")(function* (search: Search) {
 
 /** The Discovery entry of one dataset. */
 export const metadata = Effect.fn("Discovery.metadata")(function* (ref: DatasetRef) {
+  yield* Effect.annotateCurrentSpan({
+    "socrata.domain": ref.domain,
+    "socrata.dataset_id": ref.datasetId
+  })
   const { results } = yield* search({ domain: ref.domain, ids: [ref.datasetId] })
   const result = results.find((candidate) => candidate.resource.id === ref.datasetId)
   return result ?? (yield* new DatasetNotFound({ domain: ref.domain, datasetId: ref.datasetId }))

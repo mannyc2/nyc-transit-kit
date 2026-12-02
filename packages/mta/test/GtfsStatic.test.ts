@@ -1,23 +1,22 @@
 import { describe, expect, it } from "@effect/vitest"
-import * as HttpTest from "@nyc-transit-kit/fixtures/HttpTest"
-import * as Samples from "@nyc-transit-kit/fixtures/Samples"
+import * as TestHttpClient from "@nyc-transit-kit/soda3/testing/TestHttpClient"
 import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
 import * as GtfsStatic from "../src/GtfsStatic"
+import * as Samples from "../src/testing/Samples"
+import * as TestMta from "../src/testing/TestMta"
 
 const statenIsland = GtfsStatic.feeds["staten-island-bus"].url
 
 // S3 answers a key it does not have with 403, since the bucket cannot be listed.
-const bucket = HttpTest.layer((request) =>
-  request.url.href === statenIsland
-    ? new Response(request.method === "HEAD" ? null : Samples.gtfsStaticZipStart, {
-        headers: Samples.gtfsStaticHeadHeaders
-      })
-    : new Response(Samples.gtfsStaticAccessDenied, {
-        status: 403,
-        headers: { "content-type": "application/xml" }
-      })
-)
+const bucket = TestMta.layer({
+  gtfsStatic: {
+    "staten-island-bus": {
+      headers: Samples.gtfsStaticHeadHeaders,
+      bytes: Samples.gtfsStaticZipStart
+    }
+  }
+})
 
 describe("probe", () => {
   it.effect("sends HEAD and reports the zip's size and freshness", () =>
@@ -29,7 +28,7 @@ describe("probe", () => {
         lastModified: "Fri, 16 Oct 2026 15:14:44 GMT",
         etag: '"0f957f2ae9e9e0001e8d33d2a5c2149c"'
       })
-      const [request] = yield* HttpTest.requests
+      const [request] = yield* TestHttpClient.requests
       expect(request?.method).toBe("HEAD")
     }).pipe(Effect.provide(bucket))
   )
@@ -43,7 +42,22 @@ describe("probe", () => {
         lastModified: null,
         etag: null
       })
-    }).pipe(Effect.provide(HttpTest.layer(() => new Response(null))))
+    }).pipe(Effect.provide(TestHttpClient.layer(() => new Response(null))))
+  )
+
+  it.effect("reports a content-length that is not a byte count as null", () =>
+    Effect.gen(function* () {
+      for (const contentLength of ["", "abc", "-1", "1.5"]) {
+        const zip = {
+          headers: { ...Samples.gtfsStaticHeadHeaders, "content-length": contentLength },
+          bytes: Samples.gtfsStaticZipStart
+        }
+        const probed = yield* GtfsStatic.probe(statenIsland).pipe(
+          Effect.provide(TestMta.layer({ gtfsStatic: { "staten-island-bus": zip } }))
+        )
+        expect(probed.contentLength).toBeNull()
+      }
+    })
   )
 
   it.effect("a missing zip fails with its status", () =>

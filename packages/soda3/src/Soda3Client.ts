@@ -3,6 +3,8 @@
  */
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Headers from "effect/http/Headers"
+import type * as HttpBody from "effect/http/HttpBody"
 import * as HttpClient from "effect/http/HttpClient"
 import type * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
@@ -12,8 +14,7 @@ import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import * as Struct from "effect/Struct"
-import { type DatasetRef, filterStatusOk, type SocrataError } from "./Socrata"
+import { type DatasetRef, filterStatusOk, NumberText, type SocrataError } from "./Socrata"
 import * as Soql from "./Soql"
 
 export const OrderingSpecifier = Schema.Literals(["total", "discard"])
@@ -86,13 +87,20 @@ export interface ExportRequest extends DatasetRef, Omit<ExportBody, "query"> {
   readonly range?: { readonly start: number; readonly end?: number }
 }
 
+/** `HttpBodyError` is a body that breaks `QueryBody`, such as a page size of 0; nothing was sent. */
 export type QueryError =
   | HttpClientError.HttpClientError
+  | HttpBody.HttpBodyError
   | SocrataError
   | Soql.SoqlError
   | Schema.SchemaError
 
-export type ExportError = HttpClientError.HttpClientError | SocrataError | Soql.SoqlError
+/** `HttpBodyError` is a body that breaks `ExportBody`, such as a timeout of 0; nothing was sent. */
+export type ExportError =
+  | HttpClientError.HttpClientError
+  | HttpBody.HttpBodyError
+  | SocrataError
+  | Soql.SoqlError
 
 export const viewUrl = (ref: DatasetRef, file: string) =>
   `https://${ref.domain}/api/v3/views/${ref.datasetId}/${file}`
@@ -111,29 +119,31 @@ export class Soda3Client extends Context.Service<
   }
 >()("@nyc-transit-kit/soda3/Soda3Client") {}
 
+// Spans name the dataset, never the token.
+const datasetAttributes = (ref: DatasetRef) => ({
+  "socrata.domain": ref.domain,
+  "socrata.dataset_id": ref.datasetId
+})
+
 const soqlText = (query: string | Soql.Fragment) =>
   typeof query === "string" ? Effect.succeed(query) : Soql.compile(query)
 
-// Only these fields reach the body, so a request built by spreading a richer
-// object, such as a curated `Dataset`, sends nothing else.
-const queryOptions = [
-  "page",
-  "parameters",
-  "timeout",
-  "includeSystem",
-  "includeSynthetic",
-  "orderingSpecifier"
-] as const
-const exportOptions = [
-  "parameters",
-  "timeout",
-  "orderingSpecifier",
-  "serializationOptions"
-] as const
+// Bodies are encoded with QueryBody and ExportBody: their checks fail before
+// anything is sent, and fields outside them, such as a curated `Dataset`'s, are dropped.
+const queryRequest = Effect.fnUntraced(function* (request: QueryRequest) {
+  const body = { ...request, query: yield* soqlText(request.query) }
+  return yield* HttpClientRequest.post(viewUrl(request, "query.json")).pipe(
+    HttpClientRequest.acceptJson,
+    HttpClientRequest.schemaBodyJson(QueryBody)(body)
+  )
+})
 
-const exportBody = Effect.fnUntraced(function* (request: ExportRequest) {
-  const body = Struct.pick(request, exportOptions)
-  return request.query === undefined ? body : { ...body, query: yield* soqlText(request.query) }
+const exportRequest = Effect.fnUntraced(function* ({ query, range, ...request }: ExportRequest) {
+  const body = query === undefined ? request : { ...request, query: yield* soqlText(query) }
+  const headers = range === undefined ? {} : { range: `bytes=${range.start}-${range.end ?? ""}` }
+  return yield* HttpClientRequest.post(viewUrl(request, "export.csv"), { headers }).pipe(
+    HttpClientRequest.schemaBodyJson(ExportBody)(body)
+  )
 })
 
 export const layer = (options: { readonly appToken: Redacted.Redacted }) =>
@@ -144,36 +154,27 @@ export const layer = (options: { readonly appToken: Redacted.Redacted }) =>
         HttpClient.mapRequest(
           HttpClientRequest.setHeader("x-app-token", Redacted.value(options.appToken))
         ),
-        HttpClient.transformResponse(Effect.flatMap(filterStatusOk))
+        HttpClient.transformResponse(Effect.flatMap(filterStatusOk)),
+        // The token is soda3's secret, so soda3 marks it, whatever names the caller set.
+        HttpClient.transform((execute) =>
+          Effect.updateService(execute, Headers.CurrentRedactedNames, (names) => [
+            ...names,
+            "x-app-token"
+          ])
+        )
       )
-      const post = (url: string, body: object, headers: Readonly<Record<string, string>> = {}) =>
-        client.execute(
-          HttpClientRequest.post(url, { headers }).pipe(HttpClientRequest.bodyJsonUnsafe(body))
-        )
-
       const query = Effect.fn("Soda3Client.query")(function* (request: QueryRequest) {
-        const response = yield* post(
-          viewUrl(request, "query.json"),
-          { ...Struct.pick(request, queryOptions), query: yield* soqlText(request.query) },
-          { accept: "application/json" }
-        )
+        yield* Effect.annotateCurrentSpan(datasetAttributes(request))
+        const response = yield* client.execute(yield* queryRequest(request))
         return yield* HttpClientResponse.schemaBodyJson(QueryResponse)(response)
       })
 
       const exportBytes = (request: ExportRequest) =>
         Stream.unwrap(
-          Effect.map(exportBody(request), (body) =>
-            HttpClientResponse.stream(
-              post(
-                viewUrl(request, "export.csv"),
-                body,
-                request.range === undefined
-                  ? {}
-                  : { range: `bytes=${request.range.start}-${request.range.end ?? ""}` }
-              )
-            )
+          Effect.map(exportRequest(request), (sent) =>
+            HttpClientResponse.stream(client.execute(sent))
           )
-        ).pipe(Stream.withSpan("Soda3Client.export"))
+        ).pipe(Stream.withSpan("Soda3Client.export", { attributes: datasetAttributes(request) }))
 
       return Soda3Client.of({ query, export: exportBytes })
     })
@@ -200,10 +201,10 @@ export const streamRows = (
       const next = rows.length < pageSize ? Option.none<number>() : Option.some(pageNumber + 1)
       return [rows, next] as const
     })
-  )
+  ).pipe(Stream.withSpan("Soda3Client.streamRows", { attributes: datasetAttributes(request) }))
 
 // SODA3 sends `count(*)` as text, like every number in a row.
-const CountRows = Schema.Tuple([Schema.Struct({ count: Schema.FiniteFromString })])
+const CountRows = Schema.Tuple([Schema.Struct({ count: NumberText })])
 
 /** `count(*)` of the rows that match `where`, or of all rows. */
 export const countRows = Effect.fn("Soda3Client.countRows")(function* (
