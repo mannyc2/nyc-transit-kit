@@ -1,3 +1,10 @@
+# Releases the root package.json's version: deploys alchemy.run.ts, which publishes every package
+# to npm and makes the GitHub release with its assets. Runs on each push to main, so a version bump
+# publishes once it merges, and skips a version npm and GitHub already hold. A version that
+# stopped partway is released again, which finishes it.
+#
+# npm authorizes the publishes by trusted publishing: each package names this repository and
+# release.yml on npmjs.com. alchemy.repo.ts keeps the `release` environment to main.
 name: Release
 
 on:
@@ -26,17 +33,6 @@ jobs:
     steps:
       - name: Check out nyc-transit-kit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-          package-manager-cache: false
-
-      - name: Install npm with trusted publishing support
-        run: npm install -g npm@11.17.0
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -44,43 +40,14 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      - name: Check remote release state
+      # npm and gh come with the runner.
+      - name: Check what npm and GitHub hold
         id: remote-state
-        run: bun run release:remote-state --config release.config.json --settle-attempts 180 --settle-delay-ms 5000
+        run: bun run release:remote-state
 
-      - name: Stop when release already exists
+      - name: Stop when the version is released
         if: steps.remote-state.outputs.should_release != 'true'
         run: echo "${{ steps.remote-state.outputs.reason }}"
-
-      - name: Run release checks
-        if: steps.remote-state.outputs.should_release == 'true'
-        run: |
-          bun run release:version:check
-          bun run check
-          bun run build:cli
-          bun run release:prepare:npm
-          bun run check:npm-stage
-          bun run check:release-config
-          bun run check:release-ci
-
-      - name: Validate with ts-release
-        if: steps.remote-state.outputs.should_release == 'true'
-        run: bun run release validate --config release.config.json
-
-      - name: Record release plan
-        if: steps.remote-state.outputs.should_release == 'true'
-        run: bun run release plan --config release.config.json --format markdown --out .release/evidence/release-plan.md
-
-      - name: Upload release evidence
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        with:
-          name: release-plan-evidence
-          path: |
-            .release/evidence
-            .release/artifacts
-            dist
-          if-no-files-found: warn
 
   execute:
     name: Execute release
@@ -93,6 +60,7 @@ jobs:
       id-token: write
     env:
       GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
 
     steps:
       - name: Check out nyc-transit-kit
@@ -122,15 +90,13 @@ jobs:
           bun run build:cli
           bun run release:prepare:npm
           bun run check:npm-stage
-          bun run check:release-config
-          bun run check:release-ci
 
-      - name: Run approved release
-        run: |
-          if ! bun run release run --config release.config.json --execute --approve-irreversible; then
-            echo "Release run failed; checking whether remote state completed after propagation delay."
-            bun run release:remote-state --config release.config.json --require-complete --settle-attempts 36 --settle-delay-ms 5000
-          fi
+      - name: Release
+        run: bun run release:deploy
+
+      # npm took eight and a half minutes to show a 0.3.0 package, so this waits up to fifteen.
+      - name: Wait for npm and GitHub to show the release
+        run: bun run release:remote-state --require-complete --settle-attempts 180 --settle-delay-ms 5000
 
       - name: Upload release evidence
         if: always()
@@ -138,7 +104,6 @@ jobs:
         with:
           name: release-execution-evidence
           path: |
-            .release/evidence
             .release/artifacts
             dist
           if-no-files-found: warn

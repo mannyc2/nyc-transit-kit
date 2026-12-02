@@ -1,13 +1,14 @@
 import { copyFile, mkdir, mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
+import { owner, repository, tarballName } from "./release"
 import { rootPath, workspaceDirectories } from "./workspaces"
 
 type JsonRecord = Record<string, unknown>
 
 const stageRoot = join(rootPath, ".release/npm")
 const artifactsRoot = join(rootPath, ".release/artifacts")
-const releaseRepository = "mannyc2/nyc-transit-kit"
+const releaseRepository = `${owner}/${repository}`
 const dependencyGroups = [
   "dependencies",
   "devDependencies",
@@ -100,9 +101,6 @@ const extractArchive = async (archivePath: string, destination: string) => {
     await Bun.write(destinationPath, file)
   }
 }
-
-const packageTarballName = (packageName: string, version: string) =>
-  `${packageName.replace(/^@/, "").replaceAll("/", "-")}-${version}.tgz`
 
 const addFileEntries = (manifest: JsonRecord, entries: ReadonlyArray<string>) => {
   const files = new Set(stringArray(manifest.files))
@@ -218,7 +216,7 @@ for (const workspaceDirectory of await workspaceDirectories()) {
   staged.push({
     package: packageName,
     path: stageDirectory.replace(rootPath, ""),
-    tarball: join(".release/artifacts", packageTarballName(packageName, releaseVersion)),
+    tarball: join(".release/artifacts", tarballName(packageName, releaseVersion)),
     version: releaseVersion
   })
 }

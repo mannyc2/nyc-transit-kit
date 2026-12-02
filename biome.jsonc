@@ -12,6 +12,7 @@
       "!bun.lock",
       "!.repos",
       "!.release",
+      "!.alchemy",
       "!dist",
       "!**/dist",
       "!coverage"

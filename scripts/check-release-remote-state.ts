@@ -1,363 +1,279 @@
 #!/usr/bin/env bun
-
-import { spawnSync } from "node:child_process"
-import { appendFileSync } from "node:fs"
-import { readFile } from "node:fs/promises"
-import { isAbsolute, join } from "node:path"
-import { setTimeout as sleep } from "node:timers/promises"
-
-type JsonRecord = Record<string, unknown>
-type ReleaseStatus = "complete" | "partial" | "ready"
-type NpmPackageStatus = "missing" | "published"
-
-type NpmTarget = {
-  readonly packageName: string
-  readonly registry: string
-}
-
-type GitHubTarget = {
-  readonly repository: string
-}
-
-type ReleaseConfig = {
-  readonly tag: string
-  readonly version: string
-  readonly npmTargets: ReadonlyArray<NpmTarget>
-  readonly githubTarget: GitHubTarget
-}
+/**
+ * Whether the root package.json's version is fully released: every package on npm, and a
+ * published GitHub release carrying every asset. `release.yml` runs it before releasing, to skip a
+ * version that is complete, and after, with `--require-complete`, to wait for npm to show what it
+ * published. A release that stopped partway is not complete, so the workflow runs the release
+ * stack again, which finishes it.
+ */
+import * as BunRuntime from "@effect/platform-bun/BunRuntime"
+import * as BunServices from "@effect/platform-bun/BunServices"
+import * as Config from "effect/Config"
+import * as Console from "effect/Console"
+import * as Command from "effect/cli/Command"
+import * as Flag from "effect/cli/Flag"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Path from "effect/Path"
+import * as ChildProcess from "effect/process/ChildProcess"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import root from "../package.json" with { type: "json" }
+import { assetPaths, owner, repository } from "./release"
+import { rootPath } from "./workspaces"
 
 export type NpmReleasePackageState = {
   readonly packageName: string
-  readonly state: NpmPackageStatus
+  readonly state: "missing" | "published"
 }
 
-export type GitHubReleaseState = "draft" | "missing" | "published"
+export type GitHubReleaseState = {
+  readonly state: "draft" | "missing" | "published"
+  /** The names of the files the release carries. */
+  readonly assets: ReadonlyArray<string>
+}
 
 export type RemoteReleaseState = {
-  readonly githubState: GitHubReleaseState
+  readonly github: GitHubReleaseState
   readonly npmStates: ReadonlyArray<NpmReleasePackageState>
   readonly tag: string
+  /** The names of the files a complete release carries. */
+  readonly expectedAssets: ReadonlyArray<string>
 }
 
 export type ReleaseEligibility = {
-  readonly githubState: GitHubReleaseState
+  readonly githubState: GitHubReleaseState["state"]
   readonly npmSummary: string
   readonly reason: string
   readonly shouldRelease: boolean
-  readonly status: ReleaseStatus
+  readonly status: "complete" | "partial" | "ready"
 }
-
-const rootPath = new URL("../", import.meta.url).pathname
-const usage = `Usage: bun run scripts/check-release-remote-state.ts [options]
-
-Options:
-  --config <path>             Release config path, default release.config.json
-  --require-complete          Exit successfully only when npm and GitHub are complete
-  --settle-attempts <count>   Total attempts for partial states, default 1
-  --settle-delay-ms <ms>      Delay between settle attempts, default 5000`
-
-const isRecord = (value: unknown): value is JsonRecord =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-
-const stringField = (record: JsonRecord, key: string) => {
-  const value = record[key]
-  return typeof value === "string" ? value : undefined
-}
-
-const booleanField = (record: JsonRecord, key: string) => {
-  const value = record[key]
-  return typeof value === "boolean" ? value : undefined
-}
-
-const workspacePath = (pathName: string) =>
-  isAbsolute(pathName) ? pathName : join(rootPath, pathName)
-
-const die = (message: string): never => {
-  console.error(message)
-  console.error(usage)
-  process.exit(1)
-}
-
-const flagValue = (args: ReadonlyArray<string>, name: string, fallback: string) => {
-  const index = args.indexOf(name)
-  if (index < 0) {
-    return fallback
-  }
-  const value = args[index + 1]
-  if (value === undefined || value.startsWith("--")) {
-    return die(`Missing value for ${name}`)
-  }
-  return value
-}
-
-const numberFlagValue = (args: ReadonlyArray<string>, name: string, fallback: number) => {
-  const value = flagValue(args, name, String(fallback))
-  const parsed = Number.parseInt(value, 10)
-  if (!Number.isSafeInteger(parsed) || parsed < 1) {
-    return die(`${name} must be a positive integer`)
-  }
-  return parsed
-}
-
-const hasFlag = (args: ReadonlyArray<string>, name: string) => args.includes(name)
-
-const commandOutput = (result: ReturnType<typeof spawnSync>) => {
-  const stdout = typeof result.stdout === "string" ? result.stdout : ""
-  const stderr = typeof result.stderr === "string" ? result.stderr : ""
-  return `${stdout}\n${stderr}`
-}
-
-const isMissingOutput = (text: string) => {
-  const normalized = text.toLowerCase()
-  return (
-    normalized.includes("404") ||
-    normalized.includes("e404") ||
-    normalized.includes("not found") ||
-    normalized.includes("not in this registry") ||
-    normalized.includes("release not found")
-  )
-}
-
-const runCommand = (command: string, args: ReadonlyArray<string>) =>
-  spawnSync(command, [...args], {
-    cwd: rootPath,
-    encoding: "utf8"
-  })
-
-const readReleaseConfig = async (pathName: string): Promise<ReleaseConfig> => {
-  const parsed: unknown = JSON.parse(await readFile(workspacePath(pathName), "utf8"))
-  if (!isRecord(parsed)) {
-    throw new Error(`${pathName} did not contain a JSON object`)
-  }
-
-  const identity = isRecord(parsed.identity) ? parsed.identity : undefined
-  const version = identity === undefined ? undefined : stringField(identity, "version")
-  const tag = identity === undefined ? undefined : (stringField(identity, "tag") ?? `v${version}`)
-  const targets = Array.isArray(parsed.targets) ? parsed.targets : []
-
-  if (version === undefined || tag === undefined) {
-    throw new Error(`${pathName} is missing release identity version/tag`)
-  }
-
-  const npmTargets: Array<NpmTarget> = []
-  let githubTarget: GitHubTarget | undefined
-
-  for (const target of targets) {
-    if (!isRecord(target)) {
-      continue
-    }
-    if (target._tag === "NpmRegistryTarget") {
-      const packageName = stringField(target, "packageName")
-      const registry = stringField(target, "registry")
-      if (packageName === undefined || registry === undefined) {
-        throw new Error("release.config.json contains an incomplete npm target")
-      }
-      npmTargets.push({ packageName, registry })
-      continue
-    }
-    if (target._tag === "GitHubReleaseTarget") {
-      const repository = stringField(target, "repository")
-      if (repository === undefined) {
-        throw new Error("release.config.json contains an incomplete GitHub target")
-      }
-      githubTarget = { repository }
-    }
-  }
-
-  if (npmTargets.length === 0) {
-    throw new Error("release.config.json is missing npm release targets")
-  }
-  if (githubTarget === undefined) {
-    throw new Error("release.config.json is missing a GitHub release target")
-  }
-
-  return {
-    githubTarget,
-    npmTargets,
-    tag,
-    version
-  }
-}
-
-const queryNpmPackage = (version: string, target: NpmTarget): NpmReleasePackageState => {
-  const result = runCommand("npm", [
-    "view",
-    `${target.packageName}@${version}`,
-    "version",
-    "--registry",
-    target.registry
-  ])
-
-  if (result.status === 0) {
-    return {
-      packageName: target.packageName,
-      state: "published"
-    }
-  }
-
-  const output = commandOutput(result)
-  if (isMissingOutput(output)) {
-    return {
-      packageName: target.packageName,
-      state: "missing"
-    }
-  }
-
-  throw new Error(`npm view failed for ${target.packageName}@${version}: ${output.trim()}`)
-}
-
-const queryGitHubRelease = (tag: string, target: GitHubTarget): GitHubReleaseState => {
-  const byTag = runCommand("gh", ["api", `repos/${target.repository}/releases/tags/${tag}`])
-  if (byTag.status === 0) {
-    const parsed: unknown = JSON.parse(String(byTag.stdout))
-    return isRecord(parsed) && booleanField(parsed, "draft") === true ? "draft" : "published"
-  }
-
-  const byTagOutput = commandOutput(byTag)
-  if (!isMissingOutput(byTagOutput)) {
-    throw new Error(`gh api failed for ${tag}: ${byTagOutput.trim()}`)
-  }
-
-  const view = runCommand("gh", [
-    "release",
-    "view",
-    tag,
-    "--repo",
-    target.repository,
-    "--json",
-    "isDraft,tagName"
-  ])
-  if (view.status === 0) {
-    const parsed: unknown = JSON.parse(String(view.stdout))
-    return isRecord(parsed) && booleanField(parsed, "isDraft") === true ? "draft" : "published"
-  }
-
-  const viewOutput = commandOutput(view)
-  if (isMissingOutput(viewOutput)) {
-    return "missing"
-  }
-
-  throw new Error(`gh release view failed for ${tag}: ${viewOutput.trim()}`)
-}
-
-const queryRemoteReleaseState = async (configPath: string): Promise<RemoteReleaseState> => {
-  const config = await readReleaseConfig(configPath)
-  return {
-    githubState: queryGitHubRelease(config.tag, config.githubTarget),
-    npmStates: config.npmTargets.map((target) => queryNpmPackage(config.version, target)),
-    tag: config.tag
-  }
-}
-
-const npmSummary = (states: ReadonlyArray<NpmReleasePackageState>) =>
-  states.map((entry) => `${entry.packageName}:${entry.state}`).join(", ")
 
 export const classifyReleaseState = (state: RemoteReleaseState): ReleaseEligibility => {
-  const allNpmPublished = state.npmStates.every((entry) => entry.state === "published")
-  const allNpmMissing = state.npmStates.every((entry) => entry.state === "missing")
-  const summary = npmSummary(state.npmStates)
+  const npmSummary = state.npmStates
+    .map((entry) => `${entry.packageName}:${entry.state}`)
+    .join(", ")
+  const githubState = state.github.state
+  const missingAssets = state.expectedAssets.filter((name) => !state.github.assets.includes(name))
 
-  if (allNpmMissing && state.githubState === "missing") {
+  if (
+    state.npmStates.every((entry) => entry.state === "published") &&
+    githubState === "published" &&
+    missingAssets.length === 0
+  ) {
     return {
-      githubState: state.githubState,
-      npmSummary: summary,
+      githubState,
+      npmSummary,
+      reason: `${state.tag} is released.`,
+      shouldRelease: false,
+      status: "complete"
+    }
+  }
+  if (state.npmStates.every((entry) => entry.state === "missing") && githubState === "missing") {
+    return {
+      githubState,
+      npmSummary,
       reason: `${state.tag} is missing from npm and GitHub.`,
       shouldRelease: true,
       status: "ready"
     }
   }
-
-  if (allNpmPublished && state.githubState === "published") {
-    return {
-      githubState: state.githubState,
-      npmSummary: summary,
-      reason: `${state.tag} already exists remotely.`,
-      shouldRelease: false,
-      status: "complete"
-    }
-  }
-
+  const assets = missingAssets.length === 0 ? "" : `; assets missing: ${missingAssets.join(", ")}`
   return {
-    githubState: state.githubState,
-    npmSummary: summary,
-    reason: `partial release state for ${state.tag}: npm=[${summary}] github=${state.githubState}`,
-    shouldRelease: false,
+    githubState,
+    npmSummary,
+    reason: `${state.tag} stopped partway: npm=[${npmSummary}] github=${githubState}${assets}`,
+    shouldRelease: true,
     status: "partial"
   }
 }
 
-const writeOutputs = (eligibility: ReleaseEligibility) => {
-  const outputPath = process.env.GITHUB_OUTPUT
-  if (outputPath === undefined || outputPath.length === 0) {
+/** npm or gh answered with something other than the release or its absence. */
+class RemoteStateError extends Schema.TaggedError<RemoteStateError>()("RemoteStateError", {
+  message: Schema.String
+}) {}
+
+const ReleaseView = Schema.fromJsonString(
+  Schema.Struct({
+    isDraft: Schema.Boolean,
+    assets: Schema.Array(Schema.Struct({ name: Schema.String }))
+  })
+)
+
+const text = <E>(stream: Stream.Stream<Uint8Array, E>) =>
+  stream.pipe(Stream.decodeText(), Stream.mkString)
+
+/** Runs a command from the root, and collects how it exited and what it printed. */
+const run = Effect.fn("run")(function* (command: string, args: ReadonlyArray<string>) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd: rootPath }))
+  const [exitCode, stdout, stderr] = yield* Effect.all(
+    [handle.exitCode, text(handle.stdout), text(handle.stderr)],
+    { concurrency: "unbounded" }
+  )
+  return { exitCode, stdout: stdout.trim(), output: `${stdout}\n${stderr}`.trim() }
+}, Effect.scoped)
+
+const npmState = Effect.fn("npmState")(function* (packageName: string, version: string) {
+  const spec = `${packageName}@${version}`
+  const result = yield* run("npm", ["view", spec, "version"])
+  // npm answers E404 for a package or version it lacks; older npms print nothing for the version.
+  if (result.exitCode === 0 || result.output.includes("E404")) {
+    return {
+      packageName,
+      state: result.stdout === version ? "published" : "missing"
+    } satisfies NpmReleasePackageState
+  }
+  return yield* new RemoteStateError({ message: `npm view ${spec} failed: ${result.output}` })
+})
+
+/** gh finds a draft release too, which GitHub's release-by-tag endpoint leaves out. */
+const githubState = Effect.fn("githubState")(function* (tag: string) {
+  const slug = `${owner}/${repository}`
+  const result = yield* run("gh", [
+    "release",
+    "view",
+    tag,
+    "--repo",
+    slug,
+    "--json",
+    "isDraft,assets"
+  ])
+  if (result.exitCode === 0) {
+    const release = yield* Schema.decodeEffect(ReleaseView)(result.stdout)
+    return {
+      state: release.isDraft ? "draft" : "published",
+      assets: release.assets.map((asset) => asset.name)
+    } satisfies GitHubReleaseState
+  }
+  if (result.output.includes("release not found")) {
+    return { state: "missing", assets: [] } satisfies GitHubReleaseState
+  }
+  return yield* new RemoteStateError({ message: `gh release view ${tag} failed: ${result.output}` })
+})
+
+/** Every app and package, `@nyc-transit-kit/<folder>`, as each is published. */
+const packageNames = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const folders = yield* Effect.forEach(
+    ["apps", "packages"],
+    (parent) =>
+      fs.readDirectory(path.join(rootPath, parent)).pipe(
+        Effect.flatMap((names) =>
+          Effect.filter(
+            names,
+            (name) => fs.exists(path.join(rootPath, parent, name, "package.json")),
+            {
+              concurrency: "unbounded"
+            }
+          )
+        )
+      ),
+    { concurrency: "unbounded" }
+  )
+  return folders
+    .flat()
+    .map((folder) => `@nyc-transit-kit/${folder}`)
+    .toSorted()
+})
+
+const remoteState = Effect.gen(function* () {
+  const version = root.version
+  const tag = `v${version}`
+  const path = yield* Path.Path
+  const names = yield* packageNames
+  const [github, npmStates] = yield* Effect.all(
+    [
+      githubState(tag),
+      Effect.forEach(names, (name) => npmState(name, version), { concurrency: "unbounded" })
+    ],
+    { concurrency: "unbounded" }
+  )
+  return classifyReleaseState({
+    github,
+    npmStates,
+    tag,
+    expectedAssets: assetPaths(names, version).map((asset) => path.basename(asset))
+  })
+})
+
+/** Hands the result to later steps of the workflow, when GitHub Actions runs it. */
+const writeOutputs = Effect.fn("writeOutputs")(function* (eligibility: ReleaseEligibility) {
+  const file = yield* Config.String("GITHUB_OUTPUT").pipe(Config.withDefault(""))
+  if (file === "") {
     return
   }
+  const fs = yield* FileSystem.FileSystem
+  yield* fs.writeFileString(
+    file,
+    [
+      `should_release=${eligibility.shouldRelease}`,
+      `status=${eligibility.status}`,
+      `reason=${eligibility.reason}`,
+      `github_state=${eligibility.githubState}`,
+      `npm_summary=${eligibility.npmSummary}`,
+      ""
+    ].join("\n"),
+    { flag: "a" }
+  )
+})
 
-  appendFileSync(outputPath, `should_release=${eligibility.shouldRelease ? "true" : "false"}\n`)
-  appendFileSync(outputPath, `status=${eligibility.status}\n`)
-  appendFileSync(outputPath, `reason=${eligibility.reason}\n`)
-  appendFileSync(outputPath, `github_state=${eligibility.githubState}\n`)
-  appendFileSync(outputPath, `npm_summary=${eligibility.npmSummary}\n`)
-}
-
-const shouldRetry = (
-  eligibility: ReleaseEligibility,
-  requireComplete: boolean,
-  attempt: number,
-  attempts: number
-) => {
-  if (attempt >= attempts) {
-    return false
-  }
-  return requireComplete ? eligibility.status !== "complete" : eligibility.status === "partial"
-}
-
-const main = async () => {
-  const args = Bun.argv.slice(2)
-  if (hasFlag(args, "--help")) {
-    console.log(usage)
-    return
-  }
-
-  const configPath = flagValue(args, "--config", "release.config.json")
-  const requireComplete = hasFlag(args, "--require-complete")
-  const attempts = numberFlagValue(args, "--settle-attempts", 1)
-  const delayMs = numberFlagValue(args, "--settle-delay-ms", 5000)
-
-  let latest: ReleaseEligibility | undefined
-
-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    latest = classifyReleaseState(await queryRemoteReleaseState(configPath))
-    console.log(
-      `release eligibility: ${latest.status}; should_release=${
-        latest.shouldRelease ? "true" : "false"
-      }; ${latest.reason}`
+const check = Command.make(
+  "check-release-remote-state",
+  {
+    requireComplete: Flag.Boolean("require-complete").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Succeed only once npm and GitHub hold the whole release")
+    ),
+    settleAttempts: Flag.Int("settle-attempts").pipe(
+      Flag.withDefault(1),
+      Flag.filter(
+        (attempts) => attempts >= 1,
+        () => "must be at least 1"
+      ),
+      Flag.withDescription("With --require-complete, how many times to check")
+    ),
+    settleDelayMs: Flag.Int("settle-delay-ms").pipe(
+      Flag.withDefault(5000),
+      Flag.filter(
+        (delay) => delay >= 0,
+        () => "must not be negative"
+      ),
+      Flag.withDescription("Milliseconds between checks")
     )
-
-    if (!shouldRetry(latest, requireComplete, attempt, attempts)) {
-      break
+  },
+  Effect.fn(function* ({ requireComplete, settleAttempts, settleDelayMs }) {
+    const checked = remoteState.pipe(
+      Effect.tap((eligibility) =>
+        Console.log(
+          `release state: ${eligibility.status}; should_release=${eligibility.shouldRelease}; ${eligibility.reason}`
+        )
+      )
+    )
+    // npm takes minutes to show a fresh publish.
+    const eligibility = requireComplete
+      ? yield* Effect.repeat(checked, {
+          until: (latest) => latest.status === "complete",
+          times: settleAttempts - 1,
+          schedule: Schedule.spaced(Duration.millis(settleDelayMs))
+        })
+      : yield* checked
+    yield* writeOutputs(eligibility)
+    if (requireComplete && eligibility.status !== "complete") {
+      return yield* new RemoteStateError({
+        message: `release did not complete remotely: ${eligibility.reason}`
+      })
     }
-
-    console.log(`waiting ${delayMs}ms for remote release state to settle`)
-    await sleep(delayMs)
-  }
-
-  if (latest === undefined) {
-    throw new Error("remote release state was not checked")
-  }
-
-  writeOutputs(latest)
-
-  if (requireComplete && latest.status !== "complete") {
-    throw new Error(`release did not complete remotely: ${latest.reason}`)
-  }
-  if (!requireComplete && latest.status === "partial") {
-    throw new Error(latest.reason)
-  }
-}
+  })
+)
 
 if (import.meta.main) {
-  main().catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : String(error))
-    process.exit(1)
-  })
+  Command.run(check, { version: root.version }).pipe(
+    Effect.provide(BunServices.layer),
+    BunRuntime.runMain
+  )
 }

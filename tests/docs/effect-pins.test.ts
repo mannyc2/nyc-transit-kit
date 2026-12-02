@@ -2,13 +2,13 @@ import { join } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import { readManifest, rootPath, workspaces } from "../architecture/helpers"
 
-// release.config.json is not read: its notes describe a release already published.
+// release-notes/ is not read: each file describes a release already published.
 const documents = ["*.md", "docs/**/*.md", "{apps,packages}/*/README.md"]
 
 const version = String.raw`\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?`
 // A version that follows `effect`, as in `effect@~4.1.7`, or "Effect" in the same clause, as in
 // "Effect is 4.1.7" or "`effect` as a peer (`~4.1.7`)". The clause ends at a full stop, a table
-// cell or another `name`, so "Effect beta that `ts-release` 0.0.7" names no Effect version.
+// cell or another `name`, so "Effect, which `alchemy` 2.0.0 peers" names no Effect version.
 // @effect/tsgo is tooling, versioned apart.
 const mention = new RegExp(
   String.raw`(?:@effect\/(?:platform-bun|platform-node-shared|vitest)|(?<![@/\w-])[Ee]ffect(?![/\w-]))(?:(?!\x60[\w@/-]+\x60)[^.|]){0,60}?(?<![\w.])([~^]?${version})`,
@@ -25,11 +25,7 @@ describe("documented Effect versions", () => {
     }
     expect(ranges.size).toBe(1)
     const [range] = ranges
-    // tools/release runs on an Effect beta; docs/release.md says which, and why.
-    const tooling = (await Bun.file(join(rootPath, "tools/release/bun.lock")).text()).matchAll(
-      /"effect@([^"]+)"/g
-    )
-    const known = new Set([pinned, ...Array.from(tooling, ([, found]) => found)])
+    const known = new Set([pinned])
     // A line that names one of our own releases, such as a row of the compatibility table, records
     // the Effect that release shipped with.
     const release = new RegExp(String.raw`(?<![\w.@])v?${root.version.split(".")[0]}\.\d+\.\d+\b`)
