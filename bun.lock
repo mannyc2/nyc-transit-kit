@@ -20,24 +20,24 @@
     },
     "apps/cli": {
       "name": "@nyc-transit-kit/cli",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "bin": {
         "ntk": "./src/bin.ts",
         "nyc-transit": "./src/bin.ts",
       },
       "dependencies": {
         "@effect/platform-bun": "catalog:",
-        "@nyc-transit-kit/mta": "0.3.0",
-        "@nyc-transit-kit/nyc-open-data": "0.3.0",
-        "@nyc-transit-kit/soda3": "0.3.0",
+        "@nyc-transit-kit/mta": "0.4.0",
+        "@nyc-transit-kit/nyc-open-data": "0.4.0",
+        "@nyc-transit-kit/soda3": "0.4.0",
         "effect": "catalog:",
       },
     },
     "packages/mta": {
       "name": "@nyc-transit-kit/mta",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "dependencies": {
-        "@nyc-transit-kit/soda3": "0.3.0",
+        "@nyc-transit-kit/soda3": "0.4.0",
         "gtfs-realtime-bindings": "catalog:",
       },
       "devDependencies": {
@@ -50,9 +50,9 @@
     },
     "packages/nyc-open-data": {
       "name": "@nyc-transit-kit/nyc-open-data",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "dependencies": {
-        "@nyc-transit-kit/soda3": "0.3.0",
+        "@nyc-transit-kit/soda3": "0.4.0",
       },
       "devDependencies": {
         "effect": "catalog:",
@@ -63,7 +63,7 @@
     },
     "packages/soda3": {
       "name": "@nyc-transit-kit/soda3",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "devDependencies": {
         "effect": "catalog:",
       },

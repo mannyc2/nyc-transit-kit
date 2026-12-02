@@ -97,7 +97,7 @@ bun run build:cli    # dist/ntk
 
 ## Docs
 
-- [Getting started](docs/getting-started.md): install, examples, migrating to 0.3.0
+- [Getting started](docs/getting-started.md): install, examples, migrating to 0.4.0
 - [API reference](docs/api-reference.md): every export path and CLI command
 - [Provider coverage](docs/provider-coverage.md): what is curated and how coverage is checked
 - [Official API map](docs/official-api-map.md): verified provider facts

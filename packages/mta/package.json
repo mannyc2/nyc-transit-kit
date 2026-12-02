@@ -1,6 +1,6 @@
 {
   "name": "@nyc-transit-kit/mta",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -20,7 +20,7 @@
     "src"
   ],
   "dependencies": {
-    "@nyc-transit-kit/soda3": "0.3.0",
+    "@nyc-transit-kit/soda3": "0.4.0",
     "gtfs-realtime-bindings": "catalog:"
   },
   "publishConfig": {

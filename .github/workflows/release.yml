@@ -46,7 +46,7 @@ jobs:
 
       - name: Check remote release state
         id: remote-state
-        run: bun run release:remote-state --config release.config.json --settle-attempts 36 --settle-delay-ms 5000
+        run: bun run release:remote-state --config release.config.json --settle-attempts 180 --settle-delay-ms 5000
 
       - name: Stop when release already exists
         if: steps.remote-state.outputs.should_release != 'true'
